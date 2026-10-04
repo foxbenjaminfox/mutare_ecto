@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Mutare 0.5.1 (`{:mutare, "~> 0.5.1"}`).
+
+### Fixed
+
+- A keyword filter on a `__MODULE__` source (`from p in __MODULE__, where: [slug: "x"]`, or
+  `__MODULE__.Comment`) now reads its column types from the schema, as an aliased source
+  already did. Before, a literal compared with a column whose type's `cast/1` may change it was
+  still interpolated and mutated.
+
 ## [0.4.1] - 2026-10-03
 
 ### Changed

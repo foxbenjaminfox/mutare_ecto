@@ -69,8 +69,8 @@ defmodule Mutare.Ecto.Host.Routing do
   Per-argument treatments for a registered query macro, over the call's complete argument list
   (a piped source included, at position 0). Returns `[]` for a name the plugin doesn't route.
 
-  `resolve` reads a module name in the arguments through the call site's aliases
-  (`Mutare.CallRouting.Call.resolved_module/2`); the default knows none.
+  `resolve` reads a module name in the arguments through the call site's aliases and the module
+  `__MODULE__` names there (`Mutare.CallRouting.Call.resolved_module/2`); the default knows none.
   """
   @spec treatments(atom(), [Macro.t()], resolver()) :: [Mutare.CallRouting.treatment()]
   def treatments(name, args, resolve \\ fn _name -> :error end)
@@ -97,7 +97,7 @@ defmodule Mutare.Ecto.Host.Routing do
   def treatments(macro, args, resolve),
     do: route_macro(Surface.macro_kind(macro), macro, args, resolve)
 
-  @typedoc "Reads a module name through the call site's aliases."
+  @typedoc "Reads a module name through the call site's aliases and enclosing module."
   @type resolver :: (Macro.t() -> {:ok, module()} | :error)
 
   defp route_macro(:condition, _name, args, resolve) do
@@ -336,9 +336,10 @@ defmodule Mutare.Ecto.Host.Routing do
   defp literal_typed?(_schemaless_or_unknown, _key), do: true
 
   # How a queryable types its columns, as far as its written name tells: `{:schema, module}`
-  # (a schema module, resolved through the call site's aliases, or written as an atom),
-  # `:schemaless` (a table name, whose keyword values Ecto types `:any`), or `:unknown`. A
-  # `__MODULE__` source is unknown: the classifier is not told which module it is written in.
+  # (a schema module, resolved through the call site's aliases and enclosing module, or written
+  # as an atom), `:schemaless` (a table name, whose keyword values Ecto types `:any`), or
+  # `:unknown`. Which module `__MODULE__` names, and where it names none, is
+  # `Mutare.CallRouting.Call.resolved_module/2`'s rule; a name it cannot resolve is unknown.
   defp source_types({:in, _meta, [_binding, queryable]}, resolve),
     do: source_types(queryable, resolve)
 
@@ -348,6 +349,9 @@ defmodule Mutare.Ecto.Host.Routing do
         source_types(schema, resolve)
 
       {:__aliases__, _meta, _segments} = name ->
+        schema_types(resolve.(name))
+
+      {:__MODULE__, _meta, context} = name when is_atom(context) ->
         schema_types(resolve.(name))
 
       table when is_binary(table) ->

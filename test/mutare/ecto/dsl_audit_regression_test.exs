@@ -1037,6 +1037,28 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
       end
     end
 
+    test "is typed through `__MODULE__` by the module the query is written in" do
+      # Transform only: compiled, the fixture's `__MODULE__` would name the test wrapper.
+      for {module, source} <- [
+            {"MyApp.Label", "__MODULE__"},
+            {"MyApp", "__MODULE__.Label"}
+          ],
+          query <- [
+            ~s|from l in #{source}, where: [plain: "UP", folded: "DOWN"]|,
+            ~s|from l in {"labels", #{source}}, where: [plain: "UP", folded: "DOWN"]|,
+            ~s|where(#{source}, plain: "UP", folded: "DOWN")|
+          ] do
+        source = """
+        defmodule #{module} do
+          import Ecto.Query
+          def q, do: #{query}
+        end
+        """
+
+        assert mutated_values(source) == MapSet.new([~s|"UP"|]), "#{module}: #{query}"
+      end
+    end
+
     test "is still mutated on a schemaless source or one the plugin cannot read" do
       for query <- [
             ~s|from l in "labels", where: [folded: "UP"]|,
@@ -1044,6 +1066,13 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
           ] do
         source = label_source("q = from(l in L)\n#{query}")
         assert Enum.any?(diffs(source, string_only()), &(elem(&1, 1) == ~s|"UP"|))
+      end
+
+      # At a file's top level `__MODULE__` names no module, and `__MODULE__.Label` names `Label`,
+      # which is no schema.
+      for queryable <- ["__MODULE__", "__MODULE__.Label"] do
+        source = ~s|import Ecto.Query\nfrom l in #{queryable}, where: [folded: "UP"]|
+        assert Enum.any?(diffs(source, string_only()), &(elem(&1, 1) == ~s|"UP"|)), queryable
       end
     end
   end
