@@ -9,7 +9,8 @@ defmodule Mutare.Ecto.RepoAggregate do
 
   Matched by resolving the call's module to one of the configured `repo:` modules (so the direct
   `MyApp.Repo.aggregate`, an aliased `Repo.aggregate`, and an imported form all match) and
-  the function to `aggregate`. A piped `q |> Repo.aggregate(:sum, :col)` reaches the plugin as
+  the call to `aggregate/3` or `aggregate/4`, the arities at which Ecto accepts a swappable
+  aggregate and its field. A Repo's own `aggregate` at another arity is left alone. A piped `q |> Repo.aggregate(:sum, :col)` reaches the plugin as
   the direct call, its queryable at argument 0, so the aggregate atom sits at the same position
   in both spellings.
   """
@@ -21,12 +22,16 @@ defmodule Mutare.Ecto.RepoAggregate do
   # The aggregate's argument position: aggregate(queryable, agg, field) → 1.
   @agg_position 1
 
+  # Ecto's `aggregate(queryable, agg, field, opts \\ [])`, the only head that takes a
+  # non-`:count` aggregate.
+  @arities 3..4
+
   @doc "Aggregate-swap mutations for a `Repo.aggregate/3` node as labelled `:aggregate` tags, or `[]`."
   @spec mutations(Macro.t(), Context.t()) :: [Tag.t()]
   @impl Mutare.Ecto.SubMutator
   def mutations(node, %Context{} = context) do
     case RepoCall.resolve(node, context) do
-      {_repo, :aggregate, args, rebuild} -> swap(args, rebuild)
+      {_repo, :aggregate, args, rebuild} when length(args) in @arities -> swap(args, rebuild)
       _ -> []
     end
   end

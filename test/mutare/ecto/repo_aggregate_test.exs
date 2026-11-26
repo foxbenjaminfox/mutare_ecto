@@ -3,6 +3,27 @@ defmodule Mutare.Ecto.RepoAggregateTest do
 
   import Mutare.Ecto.TestSupport
 
+  defmodule ExtendedRepo do
+    use Ecto.Repo, otp_app: :mutare_ecto, adapter: Ecto.Adapters.SQLite3
+
+    def aggregate(q, agg, field, _actor, opts), do: aggregate(q, agg, field, opts)
+  end
+
+  test "only Ecto's arities of a configured Repo's aggregate get swaps" do
+    src = """
+    defmodule Stats do
+      alias #{inspect(ExtendedRepo)}, as: Repo
+      def total(q), do: Repo.aggregate(q, :sum, :amount, [])
+      def total_as(q, actor), do: Repo.aggregate(q, :sum, :amount, actor, [])
+    end
+    """
+
+    opts = [repo: ExtendedRepo]
+    assert [site] = sites(src, opts)
+    assert site.original_code == "Repo.aggregate(q, :sum, :amount, [])"
+    assert_compiles(src, opts)
+  end
+
   test "swaps :sum to :avg on a directly-aliased Repo.aggregate" do
     src = """
     defmodule Stats do

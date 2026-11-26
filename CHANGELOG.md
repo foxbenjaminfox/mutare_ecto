@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Repo write and aggregate mutations now match the arities Ecto defines. An app-defined
+  function such as `Repo.insert/3` or `Repo.aggregate/5` no longer receives persistence,
+  conflict-option, or aggregate-swap mutations.
+
 ## [0.4.2] - 2026-10-04
 
 ### Changed

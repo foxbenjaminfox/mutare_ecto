@@ -13,6 +13,33 @@ defmodule Mutare.Ecto.RepoWriteTest do
   defp on_conflict(opts \\ []),
     do: [mutators: [{Mutare.Ecto, [repo: MyApp.Repo, families: [:on_conflict]] ++ opts}]]
 
+  defmodule ExtendedRepo do
+    use Ecto.Repo, otp_app: :mutare_ecto, adapter: Ecto.Adapters.SQLite3
+
+    def insert(cs, _actor, opts), do: insert(cs, opts)
+  end
+
+  test "only the Ecto arity of a configured Repo's insert gets write mutations" do
+    src = """
+    defmodule Accounts do
+      alias #{inspect(ExtendedRepo)}, as: Repo
+      def create(cs), do: Repo.insert(cs, on_conflict: :nothing)
+      def create_as(cs, actor), do: Repo.insert(cs, actor, on_conflict: :nothing)
+    end
+    """
+
+    opts = [repo: ExtendedRepo]
+    assert [first, second] = sites(src, opts)
+
+    assert Enum.all?(
+             [first, second],
+             &(&1.original_code == "Repo.insert(cs, on_conflict: :nothing)")
+           )
+
+    assert Enum.sort([hd(first.variant), hd(second.variant)]) == ["on_conflict", "persistence"]
+    assert_compiles(src, opts)
+  end
+
   describe ":persistence — write → apply_action" do
     test "rewrites Repo.insert to apply_action(change(arg), :insert) — the struct-safe form" do
       src = """
@@ -352,9 +379,6 @@ defmodule Mutare.Ecto.RepoWriteTest do
     end
 
     test "a degenerate zero-arg write yields no mutant, never a crash" do
-      # `Repo.insert()` with no changeset hits the empty-args path: apply_action returns
-      # nil and wrap(nil) drops it, so the mutator stays total — `[]`, not a nil-node `:persistence`
-      # mutant nor a FunctionClauseError — on a write node it is offered but cannot rewrite.
       assert write_mutations("MyApp.Repo.insert()") == []
     end
 

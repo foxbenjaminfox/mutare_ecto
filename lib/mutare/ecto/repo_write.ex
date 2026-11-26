@@ -1,8 +1,9 @@
 defmodule Mutare.Ecto.RepoWrite do
   @moduledoc """
   Mutations on the **persisting Repo writes** — `insert`/`update`/`delete`/`insert_or_update`
-  and their `!` variants. Two families, both matched by resolving the call's module to one of the
-  configured `repo:` modules (so direct, aliased, and `use Ecto.Repo`-defined forms all match):
+  and their `!` variants. A call matches when its module resolves to one of the configured
+  `repo:` modules and its arity is one Ecto defines for that function, so a Repo's own function
+  of the same name at another arity (an app's `Repo.insert/3`) is left alone. Two families:
 
     * **`:persistence`** — replace the write with the equivalent *non-persisting*
       `Ecto.Changeset.apply_action/2`, surfacing **untested persistence**:
@@ -126,7 +127,7 @@ defmodule Mutare.Ecto.RepoWrite do
 
   # Writes that accept an `on_conflict:` option: the single-row insert family and bulk `insert_all`.
   # (`insert_all` has no `!` twin; `update`/`delete` take no `on_conflict`.)
-  @on_conflict_writes ~w(insert insert! insert_all)a
+  @on_conflict_writes [insert: 2, insert!: 2, insert_all: 3]
 
   # Each explicit `on_conflict:` atom → the *distinct* alternative it swaps to (the table, its
   # `:replace_all`-as-source-only asymmetry, and the `:raise`/`conflict_target` rule are explained
@@ -148,15 +149,13 @@ defmodule Mutare.Ecto.RepoWrite do
   end
 
   # `:persistence` — replace the write with the non-persisting `apply_action` chain.
-  defp persistence(fun, args, repo) do
-    case @writes[fun] do
-      nil -> []
-      {action_fun, action} -> wrap(chain(stages(action_fun, action, repo), args))
-    end
+  defp persistence(fun, [arg | _] = args, repo)
+       when is_map_key(@writes, fun) and length(args) in 1..2 do
+    {action_fun, action} = Map.fetch!(@writes, fun)
+    [Tag.new(:persistence, chain(stages(action_fun, action, repo), arg))]
   end
 
-  defp wrap(nil), do: []
-  defp wrap(node), do: [Tag.new(:persistence, node)]
+  defp persistence(_fun, _args, _repo), do: []
 
   # The mutant as one chain over the value the write would have persisted:
   #
@@ -193,11 +192,8 @@ defmodule Mutare.Ecto.RepoWrite do
 
   # Fold the stages into calls nested around the written argument (never a pipe on it — see the
   # moduledoc). The write's opts are dropped; a non-persisting stub takes none.
-  defp chain(stages, [arg | _opts]),
+  defp chain(stages, arg),
     do: Enum.reduce(stages, arg, fn stage, acc -> stage.([acc]) end)
-
-  # A write with no argument has no value to restate: no mutant, rather than a broken one.
-  defp chain(_stages, []), do: nil
 
   # `fn changeset -> apply_action(changeset, <the action Ecto would have chosen>) end`. Ecto routes
   # `insert_or_update` on the changeset data's `__meta__` state — `:loaded` is an existing row (an
@@ -238,7 +234,7 @@ defmodule Mutare.Ecto.RepoWrite do
   # `:on_conflict` — flip `on_conflict: :nothing` → `:raise` in the trailing keyword-list arg,
   # rebuilding the call in its written form. Pipe-agnostic: the opts list is the last visible arg
   # in both forms, and a non-literal/absent `on_conflict` value yields nothing.
-  defp on_conflict(fun, args, rebuild) when fun in @on_conflict_writes and args != [] do
+  defp on_conflict(fun, args, rebuild) when {fun, length(args)} in @on_conflict_writes do
     {init, [last]} = Enum.split(args, -1)
 
     case swap_on_conflict(last) do
