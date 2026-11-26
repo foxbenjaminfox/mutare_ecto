@@ -93,8 +93,22 @@ defmodule Mutare.Ecto.RepoWrite do
   binds tighter than most operators, so piping an argument that is itself an operator expression
   would re-associate it, where a nested call's parentheses cannot. A piped write
   (`cs |> Repo.insert()`) reaches the plugin as the direct call `Repo.insert(cs)`, so the same
-  chain serves both spellings; core keeps the pipe the user wrote in the report. The
-  `:on_conflict` swap rebuilds the call in its written form via `Mutare.Calls`.
+  chain serves both spellings. Core keeps the pipe the user wrote in the report. When the call
+  supplies options, the mutant evaluates both arguments once in source order before applying
+  the changeset action, so the chain starts from the first element of a tuple of the two:
+
+      Repo.insert(cs, returning: true)
+      →
+      Elixir.Ecto.Changeset.apply_action(
+        Elixir.Map.replace!(
+          Elixir.Ecto.Changeset.change(Elixir.Kernel.elem({cs, returning: true}, 0)),
+          :repo,
+          Elixir.MyApp.Repo
+        ),
+        :insert
+      )
+
+  The `:on_conflict` swap rebuilds the call in its written form via `Mutare.Calls`.
   """
 
   alias Mutare.Ecto.{AST, Context, RepoCall, Tag}
@@ -149,10 +163,10 @@ defmodule Mutare.Ecto.RepoWrite do
   end
 
   # `:persistence` — replace the write with the non-persisting `apply_action` chain.
-  defp persistence(fun, [arg | _] = args, repo)
+  defp persistence(fun, args, repo)
        when is_map_key(@writes, fun) and length(args) in 1..2 do
     {action_fun, action} = Map.fetch!(@writes, fun)
-    [Tag.new(:persistence, chain(stages(action_fun, action, repo), arg))]
+    [Tag.new(:persistence, chain(stages(action_fun, action, repo), write_value(args)))]
   end
 
   defp persistence(_fun, _args, _repo), do: []
@@ -190,8 +204,13 @@ defmodule Mutare.Ecto.RepoWrite do
     fn lead -> changeset(action_fun, lead ++ [literal(action)]) end
   end
 
-  # Fold the stages into calls nested around the written argument (never a pipe on it — see the
-  # moduledoc). The write's opts are dropped; a non-persisting stub takes none.
+  defp write_value([value]), do: value
+
+  # Tuple elements evaluate once, left to right, before change/1 consumes the first one.
+  defp write_value([value, opts]),
+    do: Mutare.AST.absolute_call([:Kernel], :elem, [{value, opts}, literal(0)])
+
+  # Fold the stages into calls nested around the write value (see the moduledoc).
   defp chain(stages, arg),
     do: Enum.reduce(stages, arg, fn stage, acc -> stage.([acc]) end)
 

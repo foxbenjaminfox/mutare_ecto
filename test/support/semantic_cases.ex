@@ -2523,6 +2523,38 @@ defmodule Mutare.Ecto.SemanticCases do
         end
         """
 
+        test "baseline and mutant evaluate both write arguments once, in source order" do
+          source = """
+          defmodule W do
+            alias #{inspect(@repo)}, as: Repo
+            def create(cs, observe) do
+              observe.(:changeset, cs) |> Repo.insert(log: observe.(:options, false))
+            end
+          end
+          """
+
+          {mod, [site]} =
+            H.compile(source, mutators: [{Mutare.Ecto, repo: @repo, families: [:persistence]}])
+
+          cs = invalid_built_changeset()
+          ref = make_ref()
+
+          observe = fn step, value ->
+            send(self(), {ref, step})
+            value
+          end
+
+          for id <- [0, site.id] do
+            assert {:error, %{action: :insert}} =
+                     H.activate(id, fn -> mod.create(cs, observe) end)
+
+            assert_received {^ref, first}
+            assert_received {^ref, second}
+            assert [first, second] == [:changeset, :options]
+            refute_received {^ref, _}
+          end
+        end
+
         test "the apply_action mutant returns {:ok, _} without writing the row" do
           {mod, sites} =
             H.compile(@insert_src,

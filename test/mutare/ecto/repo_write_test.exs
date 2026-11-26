@@ -186,19 +186,6 @@ defmodule Mutare.Ecto.RepoWriteTest do
       assert_compiles(src, persistence())
     end
 
-    test "drops the write's opts (a non-persisting stub takes none)" do
-      src = """
-      defmodule Accounts do
-        alias MyApp.Repo
-        def create(cs), do: Repo.insert(cs, returning: true, on_conflict: :nothing)
-      end
-      """
-
-      assert [{_o, mutated}] = ecto_diffs(src, persistence())
-      refute mutated =~ "returning"
-      refute mutated =~ "on_conflict"
-    end
-
     test "leaves insert_all alone (bulk write, no changeset)" do
       src = """
       defmodule Accounts do
