@@ -24,9 +24,12 @@ under **three-valued logic** (`NULL` is neither true nor false). Elixir's equiva
 account for SQL's NULL handling. Applying them to query conditions can suppress useful mutations
 or produce equivalent ones.
 
-So `mutare_ecto` provides a separate SQL-semantics mutation catalog and never applies Mutare's
-Elixir-semantics mutators inside a query. Every mutation it emits is one a real SQL engine will
-run, and its equivalence rules follow SQL semantics.
+`mutare_ecto` applies SQL mutation and equivalence rules to query expressions. Inside a
+`^` interpolation, Mutare can still mutate the Elixir code that computes the value.
+
+With no mutant active, a supported query should behave exactly as it did before instrumentation.
+Activating a mutant can change the rows you get back or cause the query to fail. For example,
+dropping a join can leave a later `select` referring to a binding that no longer exists.
 
 ## Installation
 
@@ -64,10 +67,13 @@ Enable it in `.mutare.exs`, naming your Repo when Repo-call mutations are needed
 ]
 ```
 
-Then run Mutare as usual. Listing the entry both registers the plugin's query-DSL routing and
-enables its mutations; `repo:` (one module, or a list when the app has several) is optional for
-query and changeset mutations, and is what lets it recognise `Repo.*` calls regardless of how
-they're aliased or imported.
+Run `mix mutare` from the app directory. Listing the plugin enables query and changeset
+mutations. The optional `repo:` setting accepts one module or a list and lets the plugin
+recognise `Repo.*` calls through aliases and imports.
+
+For a first run, try the [hello walkthrough](https://github.com/foxbenjaminfox/mutare_ecto/tree/master/examples/hello#what-youll-see).
+Its greeting test still passes when a mutant reverses the sort order. The walkthrough shows
+why checking which greetings come back, in order, catches what a row count misses.
 
 ## What it mutates
 
