@@ -49,6 +49,27 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix check
 
+  examples:
+    name: Example dependency locks and hello mutation run
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: erlef/setup-beam@fc68ffb90438ef2936bbb3251622353b3dcb2f93 # v1.24.0
+        with:
+          elixir-version: "1.19"
+          otp-version: "27"
+      - run: mix deps.get --check-locked
+        working-directory: examples/habit_tracker
+      - run: mix deps.get --check-locked
+        working-directory: examples/hello
+      - name: Check that the reversed greeting order survives
+        working-directory: examples/hello
+        run: |
+          mix mutare --sandbox ../hello_sandbox --events "$RUNNER_TEMP/hello.jsonl"
+          jq -es 'any(.[]; .event == "mutant" and .file == "lib/hello.ex" and
+            .status == "survived" and (.original | contains("desc: g.inserted_at")) and
+            (.replacement | contains("asc: g.inserted_at")))' "$RUNNER_TEMP/hello.jsonl"
+
   test:
     name: test (Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }})
     runs-on: ubuntu-24.04

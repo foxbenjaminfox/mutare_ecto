@@ -30,17 +30,21 @@ so the run is small and focused; add `:all` to also mutate the plain Elixir in
 ```
 mutare: 8 mutants across 2 file(s)
 
-lib/hello.ex:30  [ecto, in-place]  SURVIVED
+lib/hello.ex:30:8  [ecto, in-place]  SURVIVED
+     Greeting
 -    |> order_by([g], desc: g.inserted_at)
 +    |> order_by([g], asc: g.inserted_at)
 
-lib/hello.ex:31  [ecto, in-place]  SURVIVED
+lib/hello.ex:31:8  [ecto, in-place]  SURVIVED
+     Greeting
+     |> order_by([g], desc: g.inserted_at)
 -    |> limit(^limit)
-+    |> Elixir.Function.identity()
 
-lib/hello/greeting.ex:23  [ecto, in-place]  SURVIVED
+lib/hello/greeting.ex:23:8  [ecto, in-place]  SURVIVED
+     greeting
+     |> cast(attrs, [:name, :language])
+     |> validate_required([:name])
 -    |> validate_length(:name, min: 2)
-+    |> Elixir.Function.identity()
 
 mutation score: 62.5%  (5 killed, 3 survived, 8 total)
 ```
