@@ -179,15 +179,12 @@ defmodule Mutare.Ecto.SemanticCases do
         assert mutant == []
       end
 
-      # The same aggregate hidden in a window's operand, beside a pinned `having` that Ecto
-      # discards at runtime, in a merged field, in a projection dynamic, and in a windowed
-      # fragment: each original aggregates the empty input into one row.
+      # An aggregate can hide in a window operand, a merged field, a projection dynamic, or a
+      # windowed fragment. Each original aggregates the empty input into one row.
       test "audit: EXISTS observes the only aggregate removed wherever it is written" do
         for {inner, expression} <- [
               {"from p in Post, where: p.id == 99, select: coalesce(0, over(sum(sum(p.views))))",
                "coalesce(0, over(sum(sum(p.views))))"},
-              {"from p in Post, where: p.id == 99, having: ^truth, select: coalesce(0, sum(p.views))",
-               "coalesce(0, sum(p.views))"},
               # The earlier `n` is replaced by the merge, so `sum(p.id)` never aggregates.
               {"from p in Post, where: p.id == 99, select: %{n: sum(p.id)}, select_merge: %{n: coalesce(0, sum(p.views))}",
                "coalesce(0, sum(p.views))"},
@@ -203,13 +200,54 @@ defmodule Mutare.Ecto.SemanticCases do
             ] do
           source =
             audit_source("""
-            truth = true
             from u in User, where: exists(#{inner}), select: u.id, order_by: u.id
             """)
 
           {baseline, mutant} = H.assert_delivery(@repo, source, {expression, "0"}, [:coalesce])
           assert baseline == [1, 2, 3, 4, 5, 6]
           assert mutant == []
+        end
+      end
+
+      test "audit: EXISTS with a pinned true HAVING matches the native aggregate drop" do
+        source =
+          audit_source("""
+          truth = true
+          from u in User, where: exists(from p in Post, where: p.id == 99,
+            having: ^truth, select: coalesce(0, sum(p.views))), select: u.id, order_by: u.id
+          """)
+
+        projection = "coalesce(0, sum(p.views))"
+        native = Mutare.Ecto.TestSupport.compile_native(source)
+        expected = Mutare.Ecto.TestSupport.compile_native(String.replace(source, projection, "0"))
+
+        {instrumented, sites} =
+          H.compile(source, mutators: [{Mutare.Ecto, repo: @repo, families: [:coalesce]}])
+
+        id = Mutare.Test.site_id(sites, {projection, "0"})
+
+        assert H.outcome(@repo, 0, &instrumented.q/0) == H.outcome(@repo, 0, &native.q/0)
+        assert H.under(@repo, 0, &instrumented.q/0) == [1, 2, 3, 4, 5, 6]
+
+        expected_statement = Ecto.Adapters.SQL.to_sql(:all, @repo, expected.q())
+        selected = H.activate(id, &instrumented.q/0)
+        assert Ecto.Adapters.SQL.to_sql(:all, @repo, selected) == expected_statement
+
+        # Ecto 3.14.3 started retaining the lone true predicate. PostgreSQL groups on HAVING
+        # alone, while SQLite rejects HAVING after the last aggregate is removed.
+        {sql, _params} = expected_statement
+
+        case {String.contains?(sql, " HAVING "), H.postgres?(@repo)} do
+          {false, _} ->
+            assert @repo.all(selected) == []
+
+          {true, true} ->
+            assert @repo.all(selected) == [1, 2, 3, 4, 5, 6]
+
+          {true, false} ->
+            assert_raise Exqlite.Error, ~r/HAVING clause on a non-aggregate query/, fn ->
+              @repo.all(selected)
+            end
         end
       end
 

@@ -586,24 +586,13 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
       end
     end
 
-    test "a having clause does not fix the aggregation" do
-      # Ecto keeps a written `having: true` or `having: []` (SQLite then rejects HAVING on the
-      # mutant's non-aggregate query) and discards a pinned one at runtime (the mutant
-      # projects no rows over an empty input). Either way the drop is not equivalent.
-      import Ecto.Query
-      truth = true
-
-      for {clause, retained} <- [
-            {"having: true", 1},
-            {"or_having: []", 1},
-            {"having: ^truth", 0},
-            {"or_having: ^truth", 0}
-          ] do
+    test "a having clause can still leave the only aggregate observable" do
+      # SQLite rejects HAVING when the mutant removes the only aggregate. If Ecto drops the
+      # pinned HAVING, the mutant instead projects no rows over an empty input.
+      for clause <- ["having: true", "or_having: []", "having: ^truth", "or_having: ^truth"] do
         inner = ~s|from r in "audit_rows", #{clause}, select: coalesce(0, sum(r.value))|
-        {native, _binding} = Code.eval_string(inner, [truth: truth], __ENV__)
-        assert length(Ecto.Queryable.to_query(native).havings) == retained
-
         source = exists_source(inner, "truth = true")
+        assert_native_builds(source)
         assert_rewrite(source, [:coalesce], "coalesce(0, sum(r.value))", "0")
         assert_builds(source, & &1.q(), only([:coalesce]))
       end
