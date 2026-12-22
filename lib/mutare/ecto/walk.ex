@@ -186,8 +186,10 @@ defmodule Mutare.Ecto.Walk do
   def opaque_call?({:over, _meta, _args} = node, _grammar), do: not window?(node)
   def opaque_call?({{:., _, [Access, :get]}, _meta, _args}, _grammar), do: false
 
+  # After bracket access, only a dot with no arguments can be a field. A macro's receiver
+  # need not be an alias (`@helpers.ignore(r.id)`, for example).
   def opaque_call?({{:., _, [receiver, _name]}, _meta, args} = node, _grammar) when is_list(args),
-    do: remote?(receiver) or Calls.routed_treatments(node) != nil
+    do: args != [] or remote?(receiver) or Calls.routed_treatments(node) != nil
 
   # `map/2` and `struct/2` are the select builder's takes only over a binding variable
   # (`map(p, [:id])`); over anything else Ecto expands a same-named macro.
@@ -354,11 +356,11 @@ defmodule Mutare.Ecto.Walk do
   Whether `node` is Ecto's window, `over(function)` or `over(function, window)`: the builder's
   `over` head takes a call-shaped function (any three-element tuple), so over a literal
   (`over(nil, x)`), or at another arity, `over` is an author macro. Read through Sourceror's
-  literal wrapping.
+  literal wrapping, including the block around a list or a two-element tuple.
   """
   @spec window?(Macro.t()) :: boolean()
   def window?({:over, _meta, [function | window]}) when length(window) <= 1,
-    do: match?({_, _, _}, function) and not match?({:ok, _}, Mutare.AST.literal_value(function))
+    do: match?({_, _, _}, Mutare.AST.unwrap_literal(function))
 
   def window?(_node), do: false
 

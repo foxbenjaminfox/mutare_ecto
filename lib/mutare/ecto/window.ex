@@ -52,6 +52,9 @@ defmodule Mutare.Ecto.Window do
   defp option(:partition_by, value), do: fields(value, :value)
   defp option(:frame, value), do: [{value, :value, & &1}]
 
+  # An enclosing author macro can consume an `over` with options outside Ecto's grammar.
+  defp option(_unknown, _value), do: []
+
   defp fields(value, position) do
     case AST.unwrap_list(value) do
       nil ->

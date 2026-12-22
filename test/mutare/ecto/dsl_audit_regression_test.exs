@@ -95,7 +95,8 @@ defmodule Mutare.Ecto.DslAuditShapeMacros do
   @moduledoc false
   # Ecto's names in shapes Ecto's heads do not take: `over` over a literal or at arity three,
   # `merge/2` outside the projection's own level. Ecto expands each.
-  defmacro over(nil, _condition), do: true
+  defmacro over(_literal), do: true
+  defmacro over(_literal, _condition), do: true
   defmacro over(_first, _second, _third), do: 0
   defmacro merge({:sum, _meta, [value]}, _right), do: value
   defmacro merge(value, _right), do: value
@@ -1424,6 +1425,38 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
     assert_builds(source, & &1.q(), only([:aggregate]))
   end
 
+  defp assert_filter_baseline(source) do
+    native = compile_native(source).q()
+    {[module], sites} = Mutare.Test.compile_metamutant(source, mutators(only([:comparison])))
+    assert Enum.any?(sites, &(&1.original_code == "r.id > 1"))
+    baseline = Mutare.Test.with_active_mutant(0, fn -> module.q() end)
+    assert Enum.map(baseline.wheres, & &1.expr) == Enum.map(native.wheres, & &1.expr)
+  end
+
+  test "a remote macro called through an attribute or module atom may expand to true" do
+    for receiver <- ["@helpers", ~S|:"Elixir.Mutare.Ecto.DslAuditMacros"|] do
+      assert_filter_baseline("""
+      defmodule RemoteQuery do
+        import Ecto.Query
+        require Mutare.Ecto.DslAuditMacros
+        @helpers Mutare.Ecto.DslAuditMacros
+        def q, do: from r in "rows", where: r.id > 1, or_where: #{receiver}.ignore(r.id), select: r.id
+      end
+      """)
+    end
+  end
+
+  test "an author's macro can accept over with its own option syntax" do
+    source =
+      fixture("""
+      from r in "rows", where: r.id > 1,
+        or_where: ignore(over(row_number(), fallback: r.id > 0)), select: r.id
+      """)
+
+    assert_native_builds(source)
+    assert [%{original_code: "r.id > 1"}] = assert_builds(source, & &1.q(), only([:comparison]))
+  end
+
   describe "an over or merge in a shape Ecto's heads do not take" do
     defp shape_fixture(body) do
       """
@@ -1446,6 +1479,15 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
       assert ecto_diffs(source, only([:comparison])) != []
       assert_builds(source, & &1.q(), only([:comparison]))
       refute metamutant(source, only([:comparison])) =~ "dynamic("
+    end
+
+    test "over a list or a pair keeps the author's options and a later true filter" do
+      for call <- ["over([])", "over({1, 2})", "over([], fallback: r.id > 0)"] do
+        source =
+          shape_fixture(~s|from r in "rows", where: r.id > 1, or_where: #{call}, select: r.id|)
+
+        assert_filter_baseline(source)
+      end
     end
 
     test "over/3 holds no certain aggregate" do
