@@ -110,6 +110,10 @@ defmodule Mutare.Ecto.Ordering do
     end)
   end
 
+  # The order builder wraps a lone {direction, term} in a list before reading it.
+  def flips({:__block__, _, [{_, _}]} = pair), do: axis_flips(pair)
+  def flips({_, _} = pair), do: axis_flips(pair)
+
   # A lone ordering term (not a list): re-tag its implicit `asc` to an explicit `desc` keyword
   # list, or nothing when it isn't a plain field we re-tag.
   def flips(value) do

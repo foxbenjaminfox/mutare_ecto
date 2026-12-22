@@ -28,6 +28,13 @@ defmodule Mutare.Ecto.OrderingTest do
     assert flips("[desc: u.name]") == [{:ordering, "[asc: u.name]"}]
   end
 
+  test "a single direction tuple without a surrounding list keeps its spelling" do
+    assert flips("{:desc_nulls_last, u.name}") == [
+             {:ordering, "{:asc_nulls_last, u.name}"},
+             {:ordering_nulls, "{:desc_nulls_first, u.name}"}
+           ]
+  end
+
   test "each axis is labelled by the value it mutates (direction / placement)" do
     # The direction flip is labelled `asc`/`desc`; the nulls-placement flip `nulls_first`/
     # `nulls_last` — so `[ecto:asc]` and `[ecto:nulls_first]` each target one axis.
