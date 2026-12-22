@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Repo mutations respect the first `on_conflict` option. Generated
+  `insert_or_update` replacements work when the caller excludes `Kernel.==/2`.
+
 ## [0.4.3] - 2026-12-21
 
 ### Changed

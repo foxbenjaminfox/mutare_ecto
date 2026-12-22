@@ -150,7 +150,7 @@ defmodule Mutare.Ecto.RepoWriteTest do
       assert [{_o, mutated}] = ecto_diffs(src, persistence())
       assert mutated =~ "Elixir.Kernel.then("
       assert mutated =~ "fn changeset ->"
-      assert mutated =~ "Elixir.Ecto.get_meta(changeset.data, :state) == :loaded"
+      assert mutated =~ "Elixir.Kernel.==(Elixir.Ecto.get_meta(changeset.data, :state), :loaded)"
       assert mutated =~ "do: :update"
       assert mutated =~ "else: :insert"
       assert_compiles(src, persistence())
@@ -166,7 +166,19 @@ defmodule Mutare.Ecto.RepoWriteTest do
 
       assert [{_o, mutated}] = ecto_diffs(src, persistence())
       assert mutated =~ "Elixir.Ecto.Changeset.apply_action!("
-      assert mutated =~ "Elixir.Ecto.get_meta(changeset.data, :state) == :loaded"
+      assert mutated =~ "Elixir.Kernel.==(Elixir.Ecto.get_meta(changeset.data, :state), :loaded)"
+      assert_compiles(src, persistence())
+    end
+
+    test "insert_or_update compiles when the caller excludes Kernel.==/2" do
+      src = """
+      defmodule Accounts do
+        import Kernel, except: [==: 2]
+        def upsert(cs), do: MyApp.Repo.insert_or_update(cs)
+      end
+      """
+
+      assert [_] = ecto_diffs(src, persistence())
       assert_compiles(src, persistence())
     end
 
@@ -348,6 +360,22 @@ defmodule Mutare.Ecto.RepoWriteTest do
       assert ecto_diffs(src, on_conflict()) == []
     end
 
+    test "a later on_conflict cannot override the effective option or drop its target" do
+      src = """
+      defmodule Accounts do
+        def upsert(cs) do
+          MyApp.Repo.insert(cs,
+            on_conflict: {:replace, [:name]},
+            on_conflict: :nothing,
+            conflict_target: :email
+          )
+        end
+      end
+      """
+
+      assert ecto_diffs(src, on_conflict()) == []
+    end
+
     test "does not fire on update (no on_conflict option there)" do
       src = """
       defmodule Accounts do
@@ -367,6 +395,11 @@ defmodule Mutare.Ecto.RepoWriteTest do
 
     test "a degenerate zero-arg write yields no mutant, never a crash" do
       assert write_mutations("MyApp.Repo.insert()") == []
+    end
+
+    test "a custom insert_all/4 gets no on_conflict mutation" do
+      assert write_mutations("MyApp.Repo.insert_all(actor, schema, rows, on_conflict: :nothing)") ==
+               []
     end
 
     test "the on_conflict swap keys off the on_conflict option, not any :nothing-valued pair" do

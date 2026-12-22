@@ -1,6 +1,6 @@
 defmodule Mutare.Ecto.RepoAggregate do
   @moduledoc """
-  Swap the aggregate of a `Repo.aggregate/3` call along an SQL-meaningful ladder —
+  Swap the aggregate of a `Repo.aggregate/3,4` call along an SQL-meaningful ladder —
   `:sum`↔`:avg`, `:min`↔`:max`. A surviving mutant means no test distinguishes, say, the
   sum of a column from its average: the aggregate is computed but its *kind* is unchecked.
 
@@ -26,7 +26,7 @@ defmodule Mutare.Ecto.RepoAggregate do
   # non-`:count` aggregate.
   @arities 3..4
 
-  @doc "Aggregate-swap mutations for a `Repo.aggregate/3` node as labelled `:aggregate` tags, or `[]`."
+  @doc "Aggregate-swap mutations for a `Repo.aggregate/3,4` node as labelled `:aggregate` tags, or `[]`."
   @spec mutations(Macro.t(), Context.t()) :: [Tag.t()]
   @impl Mutare.Ecto.SubMutator
   def mutations(node, %Context{} = context) do
