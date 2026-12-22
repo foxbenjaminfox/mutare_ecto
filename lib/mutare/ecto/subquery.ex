@@ -10,8 +10,9 @@ defmodule Mutare.Ecto.Subquery do
   # * Filters, join kinds, combinations and binding reorders can change the row set in any mode.
   # * Projection swaps are observed in value mode. Under EXISTS they are pruned only where no
   #   projected value can decide whether a row survives (`projection_observed?/1`) and the
-  #   mutant keeps the query's aggregation (`changes_aggregation?/2`). A set-returning
-  #   projection fragment remains a known limitation of this optimization.
+  #   mutant keeps the row count (`may_change_row_count?/2`). Inputs to a projection
+  #   fragment, or to a call Ecto may expand into one, can determine how many rows it
+  #   returns (`projection_fragment_input?/2`).
   # * Offsets can change existence. A literal limit's bump does when it crosses zero, and its
   #   drop does unless the limit it uncovers is known to match it in zero-ness
   #   (`limit_drop_observed?/1`). Value wrappers receive all bound drops and nonnegative bumps.
@@ -23,9 +24,9 @@ defmodule Mutare.Ecto.Subquery do
   # * General clause drops (including group_by/distinct) remain unimplemented here.
   #
   # Pins are collected from conditions and observable projections, with structural roots for
-  # projection descriptions. Under EXISTS, a projection pin that is a query parameter is not
-  # collected (`island_observed?/3`). Computed query sources go to core as Elixir, never to SQL
-  # catalogs.
+  # projection descriptions. Under EXISTS, a projection parameter can be pruned outside a
+  # fragment and outside a call Ecto may be expanding (`island_observed?/5`). Computed query
+  # sources go to core as Elixir, never to SQL catalogs.
   # Composed queries use their ordinary stage coverage, as if constructed in a prior assignment;
   # the inline-from equivalence pruning is not applied across that Elixir boundary.
 
@@ -62,7 +63,7 @@ defmodule Mutare.Ecto.Subquery do
   @doc """
   Whether Ecto would accumulate a subquery while escaping `condition` — a unary call to one of
   `@wrappers` anywhere outside a `^` pin (a pin's interior is Elixir, never escaped). This asks
-  about the wrapper alone, so it is wider than what `interior_mutants/3` recurses: `subquery(q)`
+  about the wrapper alone, so it is wider than what `interior_mutants/2` recurses: `subquery(q)`
   over a variable counts, as does a wrapper inside an author macro's argument.
 
   Deliberately an unrestricted traversal rather than a `Mutare.Ecto.Walk` reader: its one
@@ -83,82 +84,83 @@ defmodule Mutare.Ecto.Subquery do
     found?
   end
 
-  @doc """
-  Every single-point interior mutant of an inline subquery `from`, each the **whole inner `from`**
-  rebuilt (which the caller wraps back into the wrapper). `[]` unless `node` is an inline
-  `from(source, clauses)` (or, in `:existence` mode, `subquery(from(source, clauses))`).
-  Returned as `Mutare.Ecto.Tag`s carrying each family's **normal** tag (`:comparison`,
-  `:filter_drop`, `:join_type`, …) and the attribution its producer stamped, so an in-place
-  delivery (`Mutare.Ecto.Dynamic`) and the host's weave both report at the inner clause it
-  changed (see `Mutare.Ecto.Walk`).
-  """
-  @spec interior_mutants(Macro.t(), Config.t(), mode()) :: [Tag.t()]
-  def interior_mutants(node, %Config{} = config, mode) do
-    case inline_from(node, mode) do
-      {%FromCall{} = from, wrap} ->
-        # mutare:ignore[operand_swap] equivalent — independent mutant lists, consumed as a set
-        for tag <-
-              structural(from, config) ++
-                conditions(from, config) ++
-                projection(from, config, mode) ++
-                bounds(from, config, mode) ++ ordering(from, config, mode),
-            do: Tag.map_node(tag, wrap)
+  # A wrapper directly accepts an Elixir queryable. Peel any explicit Ecto.Query.subquery/1,2
+  # around it too, preserving the spelling and options. The outer wrapper alone decides what
+  # the query observes, so exists(subquery(from ...)) still gets existence pruning.
+  defp wrapped_query({head, meta, [arg]} = wrapper) when head in @wrappers do
+    if enter_source?(wrapper) do
+      mode = if head == :exists, do: :existence, else: :value
+      {query, rebuild} = unwrap_subquery(arg)
+      {query, mode, &{head, meta, [rebuild.(&1)]}}
+    end
+  end
 
-      nil ->
-        []
+  # Respect an explicit route on the wrapper itself, as the SQL walk does on other calls.
+  defp enter_source?(node), do: Walk.descend_arg?(Calls.routed_treatments(node), 0)
+
+  defp unwrap_subquery(node) do
+    with {:ok, :subquery, [inner | rest], rebuild} <-
+           Calls.resolved_call_to(node, Ecto.Query, :subquery),
+         true <- enter_source?(node) do
+      {query, wrap} = unwrap_subquery(inner)
+      {query, &rebuild.(:subquery, [wrap.(&1) | rest])}
+    else
+      _ -> {node, & &1}
     end
   end
 
   @doc """
-  Every Elixir **island** (a computed source or `^expr` inside the mutated clauses), as
-  `t:Mutare.Ecto.Fragment.island/0` triples whose `rebuild` reconstructs the whole inner query —
-  composed outward by the caller. An inline `from(source, clauses)` (or, in `:existence` mode,
-  `subquery(from(source, clauses))`) also surfaces its clauses' pins, tracking exactly what
-  each `mode` mutates (see the module comment). Other query stages relay their whole call.
+  The wrapped query's inline `from` mutants. Each keeps the inner producer's attribution and
+  rebuilds the whole wrapper. Computed queries go through the island seam instead.
   """
-  @spec interior_islands(Macro.t(), mode()) :: [Fragment.island()]
-  def interior_islands(node, mode) do
-    case inline_from(node, mode) do
-      {%FromCall{clauses: clauses} = from, wrap} ->
-        Enum.map(source_islands(from.call.node), fn {source, role, rebuild} ->
-          {source, role, &wrap.(rebuild.(&1))}
-        end) ++
-          KeywordList.flat_map(
-            clauses,
-            &island_clause?/1,
-            fn entry, index ->
-              for {root, root_role, rebuild_value} <- island_roots(entry),
-                  {interior, role, rebuild} <- Fragment.islands(root, root_role),
-                  island_observed?(entry.key, role, projection_mode(from, mode)) do
-                {interior, role,
-                 &wrap.(rebuild_clause(from, index, rebuild_value.(rebuild.(&1))))}
-              end
+  @spec interior_mutants(Macro.t(), Config.t()) :: [Tag.t()]
+  def interior_mutants(wrapper, %Config{} = config) do
+    with {query, mode, wrap} <- wrapped_query(wrapper),
+         %FromCall{} = from <- FromCall.parse(query) do
+      # mutare:ignore[operand_swap] equivalent — independent mutant lists, consumed as a set
+      for tag <-
+            structural(from, config) ++
+              conditions(from, config) ++
+              projection(from, config, mode) ++
+              bounds(from, config, mode) ++ ordering(from, config, mode),
+          do: Tag.map_node(tag, wrap)
+    else
+      nil -> []
+    end
+  end
+
+  @doc """
+  The wrapper's computed query or, for an inline `from`, its computed source and the pins
+  of its observable clauses. Each island's rebuild restores the whole wrapper.
+  """
+  @spec interior_islands(Macro.t()) :: [Fragment.island()]
+  def interior_islands(wrapper) do
+    for {query, mode, wrap} <- List.wrap(wrapped_query(wrapper)),
+        {interior, role, rebuild} <- query_islands(query, mode),
+        do: {interior, role, &wrap.(rebuild.(&1))}
+  end
+
+  defp query_islands({:^, _meta, [_arg]}, _mode), do: []
+
+  defp query_islands(query, mode) do
+    case FromCall.parse(query) do
+      %FromCall{clauses: clauses} = from ->
+        source_islands(query) ++
+          KeywordList.flat_map(clauses, &island_clause?/1, fn entry, index ->
+            for {root, root_role, rebuild_value} <- island_roots(entry),
+                {interior, role, rebuild} <- Fragment.islands(root, root_role),
+                island_observed?(from, mode, entry.key, role, interior) do
+              {interior, role, &rebuild_clause(from, index, rebuild_value.(rebuild.(&1)))}
             end
-          )
+          end)
 
       nil ->
-        query_islands(node, mode)
-    end
-  end
-
-  # A composed query is ordinary query-building Elixir. Delegate the complete stage,
-  # including its terminal clause, to core; its nested host targets are lowered to whole-call
-  # rewrites by the same seam used for queries inside pins. Never recurse SQL as Elixir.
-  defp query_islands(node, :existence) do
-    case Calls.resolved_call_to(node, Ecto.Query, :subquery) do
-      {:ok, :subquery, [inner | rest], rebuild} ->
-        for {root, role, splice} <- query_islands(inner, :existence),
-            do: {root, role, &rebuild.(:subquery, [splice.(&1) | rest])}
-
-      _ ->
-        query_islands(node, :value)
-    end
-  end
-
-  defp query_islands(node, :value) do
-    case QueryCall.parse(node) do
-      %QueryCall{name: name} when name != :from -> [{node, :value, & &1}]
-      _ -> source_islands(node)
+        # A helper such as sum(n) builds a query in Elixir, just like a composed query
+        # stage. Apply the same structural source policy as from/2 to the queryable itself.
+        case Mutare.Ecto.Host.Routing.source_treatment(query) do
+          :expression -> [{query, :value, & &1}]
+          :raw -> []
+        end
     end
   end
 
@@ -182,49 +184,17 @@ defmodule Mutare.Ecto.Subquery do
     end
   end
 
-  # The caller normally reaches value-wrapper `subquery(from …)` interiors by ordinary descent:
-  # `Fragment`'s walk enters the `from` argument (its `local/3` recurses it here in `:value`
-  # mode) and rebuilds the written `subquery/1` call around each interior mutant.
-  # EXISTS is different: its argument is a unit predicate, so `Fragment` delegates the direct
-  # argument here instead of descending as a condition. Accept the `subquery(from …)` spelling only
-  # in that existence-mode path to avoid double-producing the value-wrapper mutants.
-  defp inline_from(node, :existence) do
-    case from_call(node) do
-      {%FromCall{}, _wrap} = found -> found
-      nil -> subquery_wrapped_from(node)
-    end
-  end
-
-  defp inline_from(node, :value), do: from_call(node)
-
-  # The inline `from` itself (`Mutare.Ecto.AST.FromCall.parse/1` — `nil` for a non-`from` call or
-  # a `from` whose clauses aren't a keyword list) with an identity wrap.
-  defp from_call(node) do
-    case FromCall.parse(node) do
-      %FromCall{} = from -> {from, fn mutated -> mutated end}
-      nil -> nil
-    end
-  end
-
-  defp subquery_wrapped_from(node) do
-    with {:ok, :subquery, [inner | _rest] = args, rebuild} <-
-           Calls.resolved_call_to(node, Ecto.Query, :subquery),
-         {%FromCall{} = from, _identity} <- from_call(inner) do
-      {from, &rebuild.(:subquery, List.replace_at(args, 0, &1))}
-    else
-      _ -> nil
-    end
-  end
-
   # A clause whose pins we sub-contract: the hosted conditions and the projection
-  # (`island_observed?/3` decides which projection pins).
+  # (`island_observed?/5` decides which projection pins).
   defp island_clause?(key), do: Surface.from_clause?(key, :hosted) or key in @projection_keys
 
   # A condition's pins are observed in every mode, and so are a projection's where its values
   # are observed. Under EXISTS only a projection pin that is a query parameter (role `:value`,
   # `projection_roots/1`) is withheld: its value changes neither the statement nor whether the
-  # query aggregates, only projected values, which EXISTS does not read. (A value that fails to
-  # encode or to evaluate is not pursued, as for the plugin's own projection mutants.)
+  # query aggregates, only projected values, which EXISTS does not read. Fragment inputs
+  # can change the number of rows, and so can the inputs of a call that may expand into a
+  # fragment (`projection_fragment_input?/2`). A value that fails to encode or evaluate is not
+  # pursued, as for the plugin's own projection mutants.
   # Every other projection pin computes projection structure, and nothing short of evaluating
   # it shows whether the aggregation survives. `select: ^(if flag, do: aggregate, else: plain)`
   # picks between two dynamics built elsewhere, and in
@@ -232,8 +202,9 @@ defmodule Mutare.Ecto.Subquery do
   # replaces the aggregate. So all of such a pin's mutants are kept, including the equivalent
   # ones (an arithmetic swap inside a projected dynamic): a core mutant is attributed at the
   # Elixir node it changed, and negating `flag` changes a node with no aggregate in it.
-  defp island_observed?(key, role, projection_mode) do
-    key not in @projection_keys or projection_mode == :value or role != :value
+  defp island_observed?(from, mode, key, role, interior) do
+    key not in @projection_keys or role != :value or projection_mode(from, mode) == :value or
+      projection_fragment_input?(from, interior)
   end
 
   # The roots whose pins are surfaced in one such clause, each with the role of a pin standing
@@ -420,7 +391,7 @@ defmodule Mutare.Ecto.Subquery do
   # `ORDER BY` (one row over empty input), and SQLite rejects one there on a query that does not
   # otherwise aggregate. So either wrapper observes an `order_by` value mutant that may change
   # whether the query holds an aggregate, judged as a projection mutant is
-  # (`changes_aggregation?/2`) but over the projection's and the ordering's aggregates together.
+  # (`may_change_row_count?/2`) but over the projection's and the ordering's aggregates together.
   # A direction flip never does.
   #
   # SQLite also gives a column neither grouped nor aggregated the value from the row the query's
@@ -497,7 +468,22 @@ defmodule Mutare.Ecto.Subquery do
 
     if projection_mode(from, :existence) == :value,
       do: tags,
-      else: Enum.filter(tags, &changes_aggregation?(from, &1))
+      else: Enum.filter(tags, &may_change_row_count?(from, &1))
+  end
+
+  # PostgreSQL allows set-returning functions in SELECT. For example, the upper bound of
+  # generate_series(1, ?) decides whether EXISTS sees any rows. The SQL is opaque, so
+  # retain mutations inside fragment arguments without retaining unrelated projections.
+  # A call Ecto may be expanding (`Mutare.Ecto.Walk.opaque_call?/2`) may expand into such a
+  # fragment, so what stands beneath one is an input too.
+  defp projection_fragment_input?(%FromCall{clauses: %{entries: entries}}, original) do
+    Enum.any?(entries, fn entry ->
+      entry.key in @projection_keys and
+        contains?(entry.value, fn
+          {:fragment, _, [_template | args]} -> contains?(args, &(&1 == original))
+          _ -> false
+        end)
+    end) or clauses_beneath_opaque_call?(entries, @projection_keys, original)
   end
 
   # A projection mutant can change the row count without changing any projected value: it can
@@ -519,27 +505,26 @@ defmodule Mutare.Ecto.Subquery do
   # `select_merge` key replaces an earlier field. A drop that keeps an aggregate in its retained
   # operand (`coalesce(min(r.a), max(r.b))` → `min(r.a)`) still aggregates, even though it
   # holds fewer aggregates.
-  defp changes_aggregation?(%FromCall{clauses: %{entries: entries}} = from, %Tag{
+  defp may_change_row_count?(%FromCall{clauses: %{entries: entries}} = from, %Tag{
          node: node,
          attribution: %{original: original, mutated: mutated}
        }) do
-    case FromCall.parse(node) do
-      %FromCall{} = mutant ->
-        grouping = grouping(entries)
-        before = aggregation(projected_aggregates(from), grouping)
-        after_mutant = aggregation(projected_aggregates(mutant), grouping)
-        windows = named_windows(entries)
+    with false <- projection_fragment_input?(from, original),
+         %FromCall{} = mutant <- FromCall.parse(node) do
+      grouping = grouping(entries)
+      before = aggregation(projected_aggregates(from), grouping)
+      after_mutant = aggregation(projected_aggregates(mutant), grouping)
+      windows = named_windows(entries)
 
-        (scoped_aggregates(original, windows) != scoped_aggregates(mutated, windows) or
-           clauses_beneath_opaque_call?(entries, @projection_keys, original)) and
-          (before == :unknown or before != after_mutant)
-
-      nil ->
-        true
+      (scoped_aggregates(original, windows) != scoped_aggregates(mutated, windows) or
+         clauses_beneath_opaque_call?(entries, @projection_keys, original)) and
+        (before == :unknown or before != after_mutant)
+    else
+      _ -> true
     end
   end
 
-  defp changes_aggregation?(_from, _unattributed), do: true
+  defp may_change_row_count?(_from, _unattributed), do: true
 
   defp changes_ordering_aggregation?(%FromCall{clauses: %{entries: entries}} = from, %Tag{
          node: node,
@@ -719,8 +704,9 @@ defmodule Mutare.Ecto.Subquery do
   end
 
   # `{written, hidden}`: the Ecto aggregates in `node` that aggregate *this* query, and the
-  # nodes that may hide one (a pin, a `fragment`, an author macro, a correlated aggregate). A nested query aggregates
-  # itself, so it is not entered. A window's function call (`over/1,2`) aggregates the window,
+  # nodes that may hide one (a pin, a `fragment`, an author macro, a correlated aggregate). A
+  # nested query has its own scope, but a correlated aggregate there can belong to this one.
+  # A window's function call (`over/1,2`) aggregates the window,
   # so it is skipped. But its operands and the window's options are evaluated in the query's
   # own scope: `over(sum(sum(r.value)))` and `over(row_number(), order_by: sum(r.value))`
   # each hold one ordinary `sum`. An author macro's arguments are entered only under the walk's
@@ -751,7 +737,7 @@ defmodule Mutare.Ecto.Subquery do
 
   # An aggregate over an enclosing query's columns (`max(parent_as(:outer).x)`) belongs to the
   # enclosing query when it reads none of this one's, so it is counted as possibly hiding one.
-  defp correlated?(aggregate), do: contains?(aggregate, &match?({:parent_as, _, [_]}, &1))
+  defp correlated?(expression), do: contains?(expression, &match?({:parent_as, _, [_]}, &1))
 
   # Only positions are read here, never rebuilt, so a child's splice returns its parent.
   defp query_scope({:over, _meta, [function | options]} = node, grammar, windows) do
@@ -840,7 +826,15 @@ defmodule Mutare.Ecto.Subquery do
     end
   end
 
-  defp hides_aggregate?({head, _meta, [_arg]}, _grammar) when head in @wrappers, do: false
+  # A MAX over only parent_as(:p).views aggregates p's query even when written in a
+  # scalar subquery. A computed query, dynamic or macro can bring such a reference too.
+  defp hides_aggregate?({head, _meta, [_arg]} = wrapper, _grammar) when head in @wrappers do
+    case wrapped_query(wrapper) do
+      {query, _mode, _wrap} -> query_hides_aggregate?(query)
+      nil -> true
+    end
+  end
+
   defp hides_aggregate?({:^, _meta, _args}, _grammar), do: true
   defp hides_aggregate?({:fragment, _meta, args}, _grammar) when is_list(args), do: true
   # The walk skips an argument Ecto can only be expanding (`type(is_nil(x), :integer)`), so its
@@ -849,6 +843,17 @@ defmodule Mutare.Ecto.Subquery do
     do: Walk.expanded_argument?(node, 0)
 
   defp hides_aggregate?(node, grammar), do: Walk.opaque_call?(node, grammar)
+
+  defp query_hides_aggregate?(query) do
+    case FromCall.parse(query) do
+      %FromCall{clauses: %{entries: entries}} = from ->
+        not plain_source?(from) or correlated?(query) or
+          Enum.any?(entries, &may_hide_reference?/1)
+
+      nil ->
+        not plain_queryable?(query)
+    end
+  end
 
   # A window's function is read in its own grammar (`row_number()` is Ecto's there).
   defp window_function_hides?({:^, _meta, _args}), do: true
@@ -965,7 +970,7 @@ defmodule Mutare.Ecto.Subquery do
 
     Enum.any?(readers, &contains?(&1.value, fn node -> match?({:selected_as, _, [_]}, node) end)) or
       (Enum.any?(projections, &may_define_alias?(&1.value)) and
-         Enum.any?(readers, &may_read_alias?/1))
+         Enum.any?(readers, &may_hide_reference?/1))
   end
 
   defp may_define_alias?({:^, _meta, [_interior]}), do: true
@@ -983,7 +988,7 @@ defmodule Mutare.Ecto.Subquery do
   # parameter. Elsewhere (`group_by`, `distinct`, `windows`) a dynamic may stand at any level of
   # the clause's lists and keyword values. A `fragment` or an author macro may hide a read
   # anywhere.
-  defp may_read_alias?(%Entry{key: key, value: value}) do
+  defp may_hide_reference?(%Entry{key: key, value: value}) do
     contains?(value, &match?({:fragment, _, args} when is_list(args), &1)) or
       Walk.contains_opaque_call?(value) or
       if Surface.from_clause?(key, :hosted),
@@ -1029,9 +1034,13 @@ defmodule Mutare.Ecto.Subquery do
     end)
   end
 
+  # Only a repeatable expression proves that a second occurrence reads the grouped column.
+  # For instance, `field(p, ^next_field())` evaluates its pin anew in HAVING.
   defp grouped_expressions(entries) do
     for %Entry{key: :group_by, value: value} <- entries,
         expression <- AST.unwrap_list(value) || [value],
+        column?(expression),
+        Fragment.repeatable?(expression),
         into: MapSet.new(),
         do: without_meta(expression)
   end

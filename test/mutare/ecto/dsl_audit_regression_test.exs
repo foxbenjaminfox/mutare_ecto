@@ -18,6 +18,9 @@ defmodule Mutare.Ecto.DslAuditMacros do
   # fragment argument. Anywhere else Ecto expands them.
   defmacro map(_source, _value), do: true
   defmacro constant(value), do: quote(do: sum(unquote(value)))
+  # Expands to a set-returning fragment, whose inputs decide how many rows a query returns.
+  defmacro series(first, last),
+    do: quote(do: fragment("generate_series(?, ?)", unquote(first), unquote(last)))
 end
 
 defmodule Mutare.Ecto.DslAuditProjectionMacros do
@@ -451,7 +454,9 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
           # The grouping fixes the row count.
           ~s|from r in "audit_rows", group_by: r.a, select: coalesce(0, sum(r.value))|,
           # A window's `sum` aggregates the window, not the query.
-          ~s|from r in "audit_rows", select: coalesce(0, over(sum(r.value)))|
+          ~s|from r in "audit_rows", select: coalesce(0, over(sum(r.value)))|,
+          # The nested aggregate reads only its own query's fields.
+          ~s|from r in "audit_rows", select: coalesce(0, subquery(from s in "scores", select: max(s.value)))|
         ] do
       source =
         fixture(~s|from p in "outer_rows", where: exists(#{inner}), select: p.id|)
@@ -1820,6 +1825,37 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
       assert_rewrite(source, [:aggregate], aggregate, String.replace(aggregate, "min", "max"))
       assert_builds(source, & &1.q(), only([:aggregate]))
     end
+  end
+
+  test "EXISTS observes fragment inputs without retaining unrelated projected values" do
+    source =
+      fixture("""
+      from p in "posts",
+        where: exists(from r in "posts",
+          select: %{a: fragment("generate_series(?, ?)", ^10, r.views + 1),
+                    b: r.views - 1, c: r.views + ^20}),
+        select: p.id
+      """)
+
+    opts = [mutators: [:integer, {Mutare.Ecto, families: [:arithmetic]}]]
+    sites = assert_builds(source, & &1.q(), opts)
+    assert MapSet.new(sites, & &1.original_code) == MapSet.new(["10", "r.views + 1"])
+  end
+
+  test "EXISTS observes the inputs of a projected call Ecto may expand into a fragment" do
+    # `series/2` is an author macro: only its expansion shows the fragment. Its pin is kept
+    # like the one written in the fragment itself, while `b` and `c` are still pruned.
+    source =
+      fixture("""
+      from p in "posts",
+        where: exists(from r in "posts",
+          select: %{a: series(^10, r.views + 1), b: r.views - 1, c: r.views + ^20}),
+        select: p.id
+      """)
+
+    opts = [mutators: [:integer, {Mutare.Ecto, families: [:arithmetic]}]]
+    sites = assert_builds(source, & &1.q(), opts)
+    assert MapSet.new(sites, & &1.original_code) == MapSet.new(["10", "r.views + 1"])
   end
 
   test "an EXISTS projection that splices observes the pinned list, whose length is an arity" do

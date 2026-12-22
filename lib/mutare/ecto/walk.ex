@@ -54,11 +54,12 @@ defmodule Mutare.Ecto.Walk do
   #
   # Query-building macros are a separate boundary: their `:expression` source computes a query
   # in Elixir, not an SQL value. Their arguments and a query pipe's left side stay out of this
-  # walk. Subquery reads their SQL clauses explicitly and hands computed sources to core.
+  # walk. A subquery wrapper likewise takes a queryable in Elixir. Subquery reads its SQL
+  # clauses explicitly and hands computed sources to core.
 
   alias Mutare.Calls
   alias Mutare.Ecto.AST.QueryCall
-  alias Mutare.Ecto.Tag
+  alias Mutare.Ecto.{Subquery, Tag}
   alias Mutare.Mutator.Mutation
 
   @typedoc "Reconstructs the walked root (or, for a child, its parent) around a replacement node."
@@ -262,7 +263,9 @@ defmodule Mutare.Ecto.Walk do
   def structural({_form, _meta, args} = node, ctx, child_ctx) when is_list(args) do
     # Query macros build queries; even their :expression sources are Elixir, not SQL.
     # Subquery reads their clauses explicitly and sub-contracts computed sources to core.
-    if QueryCall.parse(node), do: [], else: arguments(node, ctx, child_ctx)
+    if Subquery.wrapper?(node) or QueryCall.parse(node),
+      do: [],
+      else: arguments(node, ctx, child_ctx)
   end
 
   def structural({left, right} = node, ctx, child_ctx) do
@@ -395,7 +398,10 @@ defmodule Mutare.Ecto.Walk do
 
   defp inherit(_parent, _index, ctx), do: ctx
 
-  defp descend_arg?(nil, _index), do: true
-  defp descend_arg?(:skip, _index), do: false
-  defp descend_arg?(routing, index), do: Enum.at(routing, index) == :expression
+  @doc false
+  @spec descend_arg?([Mutare.CallRouting.routing_treatment()] | :skip | nil, non_neg_integer()) ::
+          boolean()
+  def descend_arg?(nil, _index), do: true
+  def descend_arg?(:skip, _index), do: false
+  def descend_arg?(routing, index), do: Enum.at(routing, index) == :expression
 end

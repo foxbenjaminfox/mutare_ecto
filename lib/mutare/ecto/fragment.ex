@@ -310,12 +310,6 @@ defmodule Mutare.Ecto.Fragment do
     end
   end
 
-  # `exists`'s argument is a subquery — a query, not this condition's syntax — so it is never
-  # entered *as a condition*; `local/3` and `local_islands/2` hand its interior to
-  # `Mutare.Ecto.Subquery` instead. (A value-wrapper's `from` — `all(from …)`, `subquery(from …)`
-  # — is reached by ordinary descent and recursed the same way; only `exists` is a unit.)
-  defp children({:exists, _meta, [_arg]}, _ctx), do: []
-
   # A tuple — `{left, right}` (a 2-tuple is bare AST) or `{:{}, meta, elements}` (every other
   # size) — plays two roles in a condition, told apart by its position. At a *structural*
   # position it is a compound cast spec — `type(x, {:array, :string})`, `{:parameterized, …}` —
@@ -514,24 +508,16 @@ defmodule Mutare.Ecto.Fragment do
   # (`"exists"` — `not exists` has a space, not a wire-safe label — so
   # `# mutare:ignore[ecto:exists]` names the flip whichever way it points); the interior mutants
   # come from `Mutare.Ecto.Subquery` in `:existence` mode, each re-wrapped inside the `not exists`.
-  defp local({:not, not_meta, [{:exists, ex_meta, [arg]} = inner]}, _position, config) do
-    interior =
-      for tag <- Subquery.interior_mutants(arg, config, :existence),
-          do: Tag.map_node(tag, &{:not, not_meta, [{:exists, ex_meta, [&1]}]})
+  defp local({:not, meta, [{:exists, _, [_arg]} = inner]}, _position, config) do
+    interior = rewrap(Subquery.interior_mutants(inner, config), meta)
 
     # mutare:ignore[operand_swap] equivalent — the polarity flip and the interior set are independent, consumed as a set
     [Tag.new(:membership, inner, "exists") | interior]
   end
 
-  # `exists(subquery)` → `not exists(subquery)` (clean meta on the fresh `not`), plus the subquery's
-  # interior mutants in `:existence` mode, each re-wrapped inside the `exists`.
-  defp local({:exists, ex_meta, [arg]} = node, _position, config) do
-    interior =
-      for tag <- Subquery.interior_mutants(arg, config, :existence),
-          do: Tag.map_node(tag, &{:exists, ex_meta, [&1]})
-
+  defp local({:exists, _meta, [_arg]} = node, _position, config) do
     # mutare:ignore[operand_swap] equivalent — the polarity flip and the interior set are independent, consumed as a set
-    [Tag.new(:membership, {:not, [], [node]}, "exists") | interior]
+    [Tag.new(:membership, {:not, [], [node]}, "exists") | Subquery.interior_mutants(node, config)]
   end
 
   # An interpolation island (`^expr`) is never this catalog's (see the moduledoc): it contributes
@@ -563,21 +549,12 @@ defmodule Mutare.Ecto.Fragment do
   # call, and falls to the catch-all below.)
   defp local({:{}, _meta, _elements}, _position, _config), do: []
 
-  # An operator/connective (atom form): its own swap (if any). A bare inline subquery `from(...)`
-  # (the argument of a value-wrapper — `all`/`any`/`subquery`/`in` — reached by the operand descent)
-  # has no swap of its own, but `Subquery` recurses its interior in `:value` mode; every other
-  # node's `interior_mutants` is `[]`.
+  # A subquery wrapper is a leaf of the SQL walk. Only Subquery reads the query it wraps.
   defp local({form, meta, args} = node, position, config) when is_atom(form) and is_list(args) do
-    # mutare:ignore[operand_swap] swap/subquery order is irrelevant — mutants are consumed as a set
-    swap(form, meta, args, position, config) ++ Subquery.interior_mutants(node, config, :value)
+    if Subquery.wrapper?(node),
+      do: Subquery.interior_mutants(node, config),
+      else: swap(form, meta, args, position, config)
   end
-
-  # A non-atom-form node (e.g. a `u.age` field access, whose form is the `{:., …}` dot tuple, or a
-  # qualified `Ecto.Query.from(...)` subquery): no swap of its own — its arguments are the walk's,
-  # exactly as core's analyzer recurses — but a qualified subquery's interior is offered in
-  # `:value` mode.
-  defp local({_form, _meta, args} = node, _position, config) when is_list(args),
-    do: Subquery.interior_mutants(node, config, :value)
 
   # Variables, a block's bare payload, a 2-tuple (no swap of its own — its elements are the
   # walk's), bare atoms: no catalog target (interpolations are core's; the `in`/`like` membership
@@ -618,30 +595,15 @@ defmodule Mutare.Ecto.Fragment do
       else: []
   end
 
-  # `exists`'s argument is a unit (`children/2`), so its interior islands are surfaced here (via
-  # `Mutare.Ecto.Subquery`), each rebuild re-wrapped inside the `exists`.
-  defp local_islands({:exists, ex_meta, [arg]}, _position) do
-    for {interior, role, rebuild} <- Subquery.interior_islands(arg, :existence),
-        do: {interior, role, &{:exists, ex_meta, [rebuild.(&1)]}}
-  end
-
-  defp local_islands({:|>, _meta, _args} = node, _position),
-    do: Subquery.interior_islands(node, :value)
-
-  # A bare inline subquery `from(...)` (a value-wrapper's argument, reached by the operand descent)
-  # surfaces its interior condition pins through `Subquery`; other query stages relay their
-  # computed sources through the same seam.
-  defp local_islands({_form, _meta, args} = node, _position) when is_list(args),
-    do: Subquery.interior_islands(node, :value)
-
-  # Variables, field references, literals: no pin can hide here.
-  defp local_islands(_node, _position), do: []
+  defp local_islands(node, _position),
+    do: if(Subquery.wrapper?(node), do: Subquery.interior_islands(node), else: [])
 
   defp spec_islands(spec, position) do
     if structural_position?(position),
       do:
         for(
-          {{:^, meta, [interior]}, _ctx, rebuild} <- Walk.positions(spec, nil, &Walk.structural/2),
+          {{:^, meta, [interior]}, _ctx, rebuild} <-
+            Walk.positions(spec, nil, &Walk.structural/2),
           do: {interior, :structural, &rebuild.({:^, meta, [&1]})}
         ),
       else: []
@@ -681,7 +643,9 @@ defmodule Mutare.Ecto.Fragment do
   # The SQL around a pin is read in Ecto's grammar; a pin's interior is Elixir, where any call
   # may answer differently each time (`provider.next()` dispatches on a variable), so only a
   # plain value is known to repeat.
-  defp repeatable?(elem) do
+  @doc false
+  @spec repeatable?(Macro.t()) :: boolean()
+  def repeatable?(elem) do
     {sql, interiors} =
       Macro.prewalk(elem, [], fn
         {:^, _meta, [interior]}, interiors -> {:pin, [interior | interiors]}

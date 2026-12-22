@@ -53,6 +53,37 @@ defmodule Mutare.Ecto.SemanticCases do
         end
       end
 
+      if @repo == MyApp.PgRepo do
+        test "a Postgres set-returning projection can empty an EXISTS subquery" do
+          source =
+            audit_source("""
+            from p in Post,
+              where: exists(from r in Post, where: r.id == 1,
+                select: fragment("generate_series(10, ?)", r.views + 1)),
+              select: p.id, order_by: p.id
+            """)
+
+          assert H.assert_delivery(@repo, source, {"r.views + 1", "r.views - 1"}, [:arithmetic]) ==
+                   {[1, 2, 3], []}
+        end
+
+        test "Postgres ANY and ALL preserve the predicate inside a wrapped subquery" do
+          for {operator, expected} <- [{"== any", {[2], [1, 2]}}, {"!= all", {[1, 3], [3]}}] do
+            source =
+              audit_source("""
+              from p in Post,
+                where: p.id #{operator}(subquery(from r in Post, where: r.views > 10, select: r.id)),
+                select: p.id, order_by: p.id
+              """)
+
+            assert H.assert_delivery(@repo, source, {"r.views > 10", "r.views >= 10"}, [
+                     :comparison
+                   ]) ==
+                     expected
+          end
+        end
+      end
+
       test "audit: value dynamics preserve native window and list semantics" do
         for body <- ["[p.views + 1]", "over(sum(p.views + 1), partition_by: p.user_id)"] do
           source =
@@ -425,6 +456,23 @@ defmodule Mutare.Ecto.SemanticCases do
                    {[], [1, 2, 3, 4, 5, 6]}
         end
 
+        # Either evaluation order works. Grouped by age, Alice's score of 100 matches.
+        # Grouped by score, Bob's age of 25 matches. Dave has Alice's age and Bob's NULL
+        # score, so MAX(id) chooses him over either of them and no row matches.
+        test "audit: repeated field syntax in GROUP BY and HAVING can name different columns" do
+          source =
+            audit_source("""
+            Process.delete(:seen)
+            field_name = fn -> if Process.put(:seen, true), do: :age, else: :score end
+            from p in Post, where: exists(from u in User,
+              group_by: field(u, ^field_name.()), having: field(u, ^field_name.()) in ^[100, 25],
+              select: min(u.id)), select: p.id, order_by: p.id
+            """)
+
+          assert H.assert_delivery(@repo, source, {"min(u.id)", "max(u.id)"}, [:aggregate]) ==
+                   {[1, 2, 3], []}
+        end
+
         # Beneath `is_nil`, `min` → `max` keeps the predicate but not the row SQLite reads the
         # bare `p.title` from. The published group holds P1 (10 views) and P3 (5 views): `min`
         # reads P3's title, `max` P1's. The unpublished group is P2 alone either way.
@@ -452,6 +500,30 @@ defmodule Mutare.Ecto.SemanticCases do
           assert H.assert_delivery(@repo, source, {"coalesce(0, over(row_number(), :w))", "0"}, [
                    :coalesce
                  ]) == {[1, 2, 3, 4, 5, 6], []}
+        end
+
+        # The nested MAX reads only the enclosing post. It aggregates the empty input to
+        # the EXISTS query into one row, even though COALESCE never needs its result.
+        @tag needs_ecto: ">= 3.12.5"
+        test "audit: a nested subquery can aggregate the query observed by EXISTS" do
+          for nested <- [
+                "from(c in User, select: max(parent_as(:post).views))",
+                "from(c in User, select: ^aggregate)",
+                "nested"
+              ] do
+            projection = "coalesce(0, subquery(#{nested}))"
+
+            source =
+              audit_source("""
+              aggregate = dynamic(max(parent_as(:post).views))
+              nested = from c in User, select: ^aggregate
+              from u in User, where: exists(from p in Post, as: :post, where: p.id == 99,
+                select: #{projection}), select: u.id, order_by: u.id
+              """)
+
+            assert H.assert_delivery(@repo, source, {projection, "0"}, [:coalesce]) ==
+                     {[1, 2, 3, 4, 5, 6], []}
+          end
         end
 
         # `max(parent_as(:outer).age)` aggregates the outer query, so without the `sum` the
