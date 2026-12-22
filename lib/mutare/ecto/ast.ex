@@ -62,6 +62,22 @@ defmodule Mutare.Ecto.AST do
   end
 
   @doc """
+  The key and value of a list element that is a pair under a written atom key, in either
+  spelling (`unwrap_pair/1`), or `nil`. A list of such pairs is a keyword list to whatever
+  reads it at runtime, although only the all-keyword spelling is one to
+  `Mutare.Ecto.AST.KeywordList` and to core's per-pair routes.
+  """
+  @spec keyed_pair(Macro.t()) :: {atom(), Macro.t()} | nil
+  def keyed_pair(element) do
+    with {key, value} <- unwrap_pair(element),
+         {:ok, atom} when is_atom(atom) <- Mutare.AST.literal_value(key) do
+      {atom, value}
+    else
+      _other -> nil
+    end
+  end
+
+  @doc """
   Re-wrap `pair` in the same Sourceror wrapper `node` carried, as `rewrap_list/2` does a list.
   """
   @spec rewrap_pair(Macro.t(), {Macro.t(), Macro.t()}) :: Macro.t()

@@ -1,10 +1,7 @@
 defmodule Mutare.Ecto.ChangesetRoutesTest do
   # The plugin's `:routing` registration of every changeset stage (`Mutare.Ecto.Changeset.Routing`):
-  # a written field atom, `validate_number`'s option keys, and a written `validate_length` `count:`
-  # mode — the positions where a core swap is a crash, not a mutant — are held back from core's
-  # families when the plugin runs alongside them; everything else in a stage stays an ordinary
-  # expression. Each case pairs the routed run with the un-routed control, so an empty result is
-  # the route landing, never a family failing to reach the spelling.
+  # structural field atoms, option keys and modes are held back from core's families when the
+  # plugin runs alongside them. Other arguments remain ordinary expressions.
   use ExUnit.Case, async: true
 
   import Mutare.Ecto.TestSupport
@@ -126,15 +123,66 @@ defmodule Mutare.Ecto.ChangesetRoutesTest do
     end
   end
 
-  test "an unlisted stage's options stay ordinary expressions" do
-    # Only `validate_number` rejects an unknown key; a constraint's `name:` pair — key and value
-    # alike — is left to core like `validate_length`'s keys (an unknown key is ignored, so the swap
-    # is core's mutant, and an index name is not the plugin's to hold back). The field atom before
-    # it is still pinned.
-    stage = "unique_constraint(cs, :email, name: :accounts_email_index)"
+  test "constraints with an inferred name hold only the written match mode and the field" do
+    for stage <-
+          ~w(unique_constraint foreign_key_constraint assoc_constraint no_assoc_constraint exclusion_constraint) do
+      call = "cs |> #{stage}(:email, name: :accounts_email_index, match: :suffix)"
 
-    assert [{"name:", "mutare:"}, {":accounts_email_index", ":mutare"}] =
-             atom_diffs(src(stage), [@atom, @plugin])
+      assert [{"name:", "mutare:"}, {":accounts_email_index", ":mutare"}, {"match:", "mutare:"}] =
+               atom_diffs(src(call), [@atom, @plugin])
+    end
+  end
+
+  test "options written as explicit pairs are held back whole where the keyword spelling holds a part" do
+    # Core's per-pair routes read only a list written entirely in keyword syntax, so nothing
+    # narrower than the list can be held.
+    for stage <- [
+          "check_constraint(cs, :age, [{:name, :adult}, {:match, :suffix}])",
+          "check_constraint(cs, :age, [{:name, :adult}, match: :suffix])",
+          "cs |> check_constraint(:age, [{:name, :adult}])",
+          "unique_constraint(cs, :email, [{:match, :prefix}])",
+          "exclusion_constraint(cs, :email, [{:name, :x}, {:match, :exact}])",
+          "validate_number(cs, :age, [{:greater_than, 1}])",
+          "validate_length(cs, :name, [{:count, :bytes}, {:min, 1}])",
+          # A pair under a computed key beside a written one: still a written list.
+          "unique_constraint(cs, :email, [{Function.identity(:name), :x}, match: :suffix])",
+          "validate_number(cs, :age, [{Function.identity(:message), :low}, {:greater_than, 1}])"
+        ] do
+      core = [@atom, @integer, :tuple, :list]
+
+      assert [] ==
+               for(
+                 {family, _, _} = diff <- diffs(src(stage), mutators: core ++ [@plugin]),
+                 family != :ecto,
+                 do: diff
+               ),
+             stage
+
+      # Control: unrouted, core reaches the pairs.
+      assert diffs(src(stage), mutators: core) != []
+    end
+  end
+
+  test "explicit pairs with nothing to hold, and lists built at runtime, stay core's" do
+    for {stage, original} <- [
+          {"unique_constraint(cs, :email, [{:name, :accounts_email_index}])",
+           ":accounts_email_index"},
+          {"validate_length(cs, :name, [{:min, 1}])", "1"},
+          {"check_constraint(cs, :age, [name: :adult] ++ [match: :exact])", ":adult"},
+          {"check_constraint(cs, :age, [{:name, :adult} | []])", ":adult"},
+          {"check_constraint(cs, :age, [{:name, :adult}, {:match, :exact} | []])", ":adult"},
+          {"validate_number(cs, :age, [{Function.identity(:greater_than), 1}])", "1"}
+        ] do
+      found = diffs(src(stage), mutators: [@atom, @integer, @plugin])
+      assert Enum.any?(found, fn {_family, from, _to} -> from == original end), stage
+    end
+  end
+
+  test "a computed constraint match mode keeps its logic mutable" do
+    stage =
+      "check_constraint(cs, :age, name: :adult, match: if(1 == 2, do: :suffix, else: :exact))"
+
+    assert {:integer, "1", "2"} in diffs(src(stage), mutators: [@integer, @plugin])
   end
 
   test "a non-atom field slot (prepare_changes' function) is untouched by the pin" do
@@ -152,6 +200,52 @@ defmodule Mutare.Ecto.ChangesetRoutesTest.Runtime do
 
   @atom Mutare.Mutators.AtomLiteral
   @plugin {Mutare.Ecto, repo: MyApp.Repo}
+
+  test "all check_constraint atom mutants keep its required name and a valid match mode" do
+    source = """
+    defmodule Acct do
+      def check(cs), do: Ecto.Changeset.check_constraint(cs, :age, name: :minimum_age, match: :suffix)
+    end
+    """
+
+    {[mod], sites} = Mutare.Test.compile_metamutant(source, [@atom, @plugin])
+    changeset = Ecto.Changeset.change(%MyApp.User{})
+
+    assert {%{constraints: [%{constraint: "minimum_age"}]},
+            %{constraints: [%{constraint: "mutare"}]}} =
+             Mutare.Test.observe_mutant(sites, {":minimum_age", ":mutare"}, fn ->
+               mod.check(changeset)
+             end)
+
+    for site <- sites do
+      assert %Ecto.Changeset{} =
+               Mutare.Test.with_active_mutant(site.id, fn -> mod.check(changeset) end)
+    end
+  end
+
+  test "no core mutant of explicit-pair constraint options raises" do
+    core = [@atom, :tuple, :list]
+    changeset = Ecto.Changeset.change(%MyApp.User{})
+
+    for options <- [
+          "[{:name, :minimum_age}, {:match, :suffix}]",
+          "[{:name, :minimum_age}, match: :suffix]",
+          "[{Function.identity(:name), :minimum_age}, match: :suffix]"
+        ] do
+      source = """
+      defmodule Acct do
+        def check(cs), do: Ecto.Changeset.check_constraint(cs, :age, #{options})
+      end
+      """
+
+      {[mod], sites} = Mutare.Test.compile_metamutant(source, core ++ [@plugin])
+
+      for site <- sites do
+        assert %Ecto.Changeset{} =
+                 Mutare.Test.with_active_mutant(site.id, fn -> mod.check(changeset) end)
+      end
+    end
+  end
 
   test "a mutation inside count changes the selected valid mode" do
     source = """

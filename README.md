@@ -141,9 +141,12 @@ broken schema, not an interesting mutant. For the same reason, listing the plugi
 changeset positions back from Mutare's core families: a stage's written field atom
 (`validate_length(cs, :name, …)` — an unknown field raises), `apply_action`'s action atom, the
 option *keys* of `validate_number` (an unknown option raises; `validation_boundary` swaps strict
-and non-strict keys, and core still mutates the bound *values*), and a written `count:` mode
-of `validate_length`. Core still mutates its *keys*: Ecto ignores an unknown one, so `min:` → `mutare:`
-is a live mutant — that bound alone gone.
+and non-strict keys, and core still mutates the bound *values*), the option keys of
+`check_constraint` (Ecto requires `name:`), and written mode atoms (`count:` for `validate_length`,
+`match:` for constraints). Core still mutates the *keys* of `validate_length`. Ecto ignores an
+unknown one, so swapping `min:` for `mutare:` removes just that bound. Options written with an
+explicit pair (`[{:name, :adult}, {:match, :suffix}]`) are held back whole where the keyword
+spelling holds back one of their keys or modes, so their values are not mutated either.
 
 ### Coverage by spelling
 

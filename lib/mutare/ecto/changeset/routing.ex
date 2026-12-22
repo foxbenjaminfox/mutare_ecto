@@ -25,9 +25,20 @@ defmodule Mutare.Ecto.Changeset.Routing do
       Only a **written mode atom** in its `count:` value (`:graphemes`/`:codepoints`/`:bytes`) is
       held back, by a keyed refinement (`[:expression, count: :raw]`): `:mutare` is no mode, and
       Ecto's mode dispatch has no clause for it on a string field (a `CaseClauseError`). A
-      computed value stays `:expression`, so core can mutate how the mode is selected. The
-      options of every other stage (a constraint's `name:`, a `message:` alone) stay
-      `:expression` — the plugin defines no option restrictions for unlisted stages.
+      computed value stays `:expression`, so core can mutate how the mode is selected.
+    * A constraint's written **`match:` mode** routes like `count:`. Ecto raises on an unknown
+      mode when registering the constraint, even if no write ever violates it. Most constraints
+      infer a name, so their option keys stay mutable. **`check_constraint` requires `name:`**.
+      Core's per-pair route holds all its option keys raw together while leaving the name and
+      message values mutable.
+    * Options written with an **explicit pair** (`[{:name, :x}, {:match, :suffix}]`, or one
+      mixed with keyword pairs) are the same options to Ecto, but core's per-pair and keyed
+      routes address only a list written entirely in keyword syntax. Where a pair written in
+      such a list is one the keyword spelling would hold back (any option of `validate_number`
+      or `check_constraint`, a written mode atom elsewhere), the whole list routes `:raw`, and
+      its values are then not mutated either. That holds whatever else the list contains (a
+      pair under a computed key, a variable). A list built at runtime (`[name: :x] ++ rest`,
+      a cons) is an expression and stays core's.
 
   The field position is the second argument in both spellings: core hands a pipe stage over as
   the direct call it is sugar for, so `cs |> validate_length(:name, …)` is classified as
@@ -39,11 +50,17 @@ defmodule Mutare.Ecto.Changeset.Routing do
   alias Mutare.Ecto.AST
   alias Mutare.Ecto.AST.KeywordList
 
-  # The stage that rejects an unknown option key (the moduledoc): every written key routes raw.
-  @raw_key_stages [:validate_number]
+  @raw_key_stages [:validate_number, :check_constraint]
 
-  # `validate_length`'s mode option: a written atom value there routes `:raw`; its keys stay core's.
-  @mode_option :count
+  @mode_keys %{
+    validate_length: :count,
+    check_constraint: :match,
+    unique_constraint: :match,
+    foreign_key_constraint: :match,
+    assoc_constraint: :match,
+    no_assoc_constraint: :match,
+    exclusion_constraint: :match
+  }
 
   # The field slot: the argument after the changeset.
   @field_index 1
@@ -59,9 +76,9 @@ defmodule Mutare.Ecto.Changeset.Routing do
   @doc """
   Per-argument treatment for a changeset stage `name` with arguments `args` (the piped
   changeset included, at position 0): every position `:expression`, except a written field atom
-  in the field position (`:raw`), `validate_number`'s trailing keyword list (`{:keyword, …}`,
-  every key raw), and `validate_length`'s when its `count:` value is a written atom
-  (`[:expression, count: :raw]`) — the moduledoc.
+  in the field position, the option keys of `validate_number` and `check_constraint`,
+  written mode atoms (`validate_length`'s `count:` and constraints' `match:`), and a whole
+  option list that holds either under an explicit pair.
   """
   @spec treatments(atom(), [Macro.t()]) :: [Mutare.CallRouting.treatment()]
   def treatments(name, args) do
@@ -82,38 +99,53 @@ defmodule Mutare.Ecto.Changeset.Routing do
     end
   end
 
-  # A key-rejecting stage's trailing argument, when it is a written keyword list, routes per
-  # pair: keys raw (core's per-pair routing), values `:expression`. `validate_length`'s routes by
-  # a keyed refinement when a `count:` value is a written atom — that value raw, every key and
-  # other value an ordinary expression. The field slot is never the trailing argument of a
-  # well-formed call, and a field atom is no keyword list, so a malformed arity keeps the base
-  # routing.
-  defp route_options(routes, name, args) when name in @raw_key_stages do
-    case args |> List.last() |> KeywordList.nonempty() do
+  defp route_options(routes, name, [_, _, opts])
+       when name in @raw_key_stages or is_map_key(@mode_keys, name) do
+    case KeywordList.nonempty(opts) do
       %KeywordList{entries: entries} ->
-        List.replace_at(routes, -1, {:keyword, Enum.map(entries, fn _entry -> :expression end)})
+        List.replace_at(routes, -1, option_route(name, entries))
 
       nil ->
-        routes
-    end
-  end
-
-  defp route_options(routes, :validate_length, args) do
-    case args |> List.last() |> KeywordList.nonempty() do
-      %KeywordList{entries: entries} ->
-        if Enum.any?(entries, &written_mode?/1),
-          do: List.replace_at(routes, -1, [:expression, {@mode_option, :raw}]),
-          else: routes
-
-      nil ->
-        routes
+        if holds_explicit_pair?(name, opts), do: List.replace_at(routes, -1, :raw), else: routes
     end
   end
 
   defp route_options(routes, _name, _args), do: routes
 
-  defp written_mode?(%KeywordList.Entry{key: @mode_option, value: value}),
-    do: AST.atom_value(value) != nil
+  # A written list with an explicit pair in it (`[{:name, :x}, match: :suffix]`) is the same
+  # options to Ecto, but core's per-pair routes address only the all-keyword spelling. So
+  # where a pair written in such a list is one the keyword spelling would hold back, the list
+  # is held back whole, whatever its other elements are. A `|` tail builds the list at
+  # runtime, as `++` does, so that list stays an expression.
+  defp holds_explicit_pair?(name, opts) do
+    elements = AST.unwrap_list(opts) || []
+    pairs = for element <- elements, pair = AST.keyed_pair(element), do: pair
 
-  defp written_mode?(_entry), do: false
+    not Enum.any?(elements, &match?({:|, _meta, [_head, _tail]}, &1)) and
+      if name in @raw_key_stages,
+        do: pairs != [],
+        else: Enum.any?(pairs, fn {key, value} -> written_mode?(key, value, @mode_keys[name]) end)
+  end
+
+  defp option_route(name, entries) when name in @raw_key_stages do
+    treatments =
+      Enum.map(entries, fn entry ->
+        if written_mode?(entry.key, entry.value, @mode_keys[name]),
+          do: :raw,
+          else: :expression
+      end)
+
+    {:keyword, treatments}
+  end
+
+  defp option_route(name, entries) do
+    mode = Map.fetch!(@mode_keys, name)
+
+    if Enum.any?(entries, &written_mode?(&1.key, &1.value, mode)),
+      do: [:expression, {mode, :raw}],
+      else: :expression
+  end
+
+  defp written_mode?(mode, value, mode), do: AST.atom_value(value) != nil
+  defp written_mode?(_key, _value, _mode), do: false
 end

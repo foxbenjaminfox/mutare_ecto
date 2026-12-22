@@ -195,7 +195,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `query.ex` | whole-`from` rewrites; home of the JoinType narrowing rationale and of which `from` keys drop (one the rest of the keyword list cannot need — so never a join, `select:`, `update:` or `windows:`) |
 | `clause.ex` | standalone/pipe cousins of `query.ex` |
 | `clause_drop.ex` / `changeset.ex` | stage drops (a query clause / a changeset validator or hook) over `stage_drop.ex`; `changeset.ex` is home of the stage table (`stages/0`) the changeset routes derive from |
-| `changeset/routing.ex` | the changeset-stage classifier; home of the changeset pins (a written field atom `:raw`; `validate_number`'s option keys raw via `{:keyword, …}`, values `:expression`; a written `validate_length` `count:` mode via a keyed refinement) and of why a field *list* and `validate_length`'s keys are not pinned |
+| `changeset/routing.ex` | the changeset-stage classifier; home of the changeset pins (a written field atom `:raw`; `validate_number`'s option keys raw via `{:keyword, …}`, values `:expression`; a written `validate_length` `count:` mode via a keyed refinement; an option list with an explicit pair `:raw` whole) and of why a field *list* and `validate_length`'s keys are not pinned |
 | `validation_boundary.ex` | the `validate_number` strict↔non-strict bound swap; home of the `equal_to`/`not_equal_to` exclusion |
 | `stage_drop.ex` | home of pipe-aware stage-drop delivery |
 | `binding_reorder.ex` | home of the in-place binding-reorder rule |

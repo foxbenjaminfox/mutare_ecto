@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Repo mutations respect the first `on_conflict` option. Generated
   `insert_or_update` replacements work when the caller excludes `Kernel.==/2`.
+  Changeset mutations preserve constraint match modes and `check_constraint` option keys.
+  Options written with an explicit pair (`[{:match, :suffix}]`) are held back as a whole
+  where the keyword spelling holds back a key or a mode, so their values are not mutated.
 
 ## [0.4.3] - 2026-12-21
 

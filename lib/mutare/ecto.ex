@@ -78,10 +78,12 @@ defmodule Mutare.Ecto do
   field atom** (`validate_length(cs, :name, …)` — a column name, which core would swap for an
   unknown field Ecto raises on), the **option keys** of `validate_number` (`greater_than:`,
   `message:`, … — Ecto rejects unsupported options; the plugin's `:validation_boundary` swaps
-  strict and non-strict keys, and core still mutates the bound *values*), and a written
-  **`count:` mode** of `validate_length` (`:mutare` is no mode). Core still mutates
-  `validate_length`'s keys — Ecto ignores an unknown key, so the swap is a live mutant, not a crash — see
-  `Mutare.Ecto.Changeset.Routing`. This is **not** gated by `families:`, which selects what the
+  strict and non-strict keys, and core still mutates the bound *values*), the option keys of
+  `check_constraint` (Ecto requires `name:`), and written mode atoms (`count:` for
+  `validate_length`, `match:` for constraints). Core still mutates `validate_length`'s keys.
+  Options written with an explicit pair (`[{:match, :suffix}]`) are held back whole where the
+  keyword spelling holds back a key or a mode.
+  See `Mutare.Ecto.Changeset.Routing`. This is **not** gated by `families:`, which selects what the
   plugin *produces*; the routes apply whenever the plugin is listed.
 
   **Equivalence-sensitive families.** Some mutants include a **report note** —
@@ -219,8 +221,7 @@ defmodule Mutare.Ecto do
       end
 
     # Every pipeline stage the plugin mutates routes through the changeset classifier
-    # (`Mutare.Ecto.Changeset.Routing`): a written field atom, `validate_number`'s option keys,
-    # and a written `validate_length` `count:` mode are held back from core's families.
+    # (`Mutare.Ecto.Changeset.Routing`), which holds structural arguments back from core's families.
     stages = for stage <- Changeset.stages(), do: {Ecto.Changeset, stage, :any, :routing}
 
     query =
