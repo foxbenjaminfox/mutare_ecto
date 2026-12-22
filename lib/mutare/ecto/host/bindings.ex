@@ -34,7 +34,7 @@ defmodule Mutare.Ecto.Host.Bindings do
   def from(source, %KeywordList{} = clauses) do
     with {:ok, declared, composed?} <- source_entries(source),
          {:ok, joined} <- join_slots(clauses) do
-      {:ok, declared |> append_joins(joined, composed?) |> render()}
+      declared |> append_joins(joined, composed?) |> render()
     end
   end
 
@@ -103,7 +103,7 @@ defmodule Mutare.Ecto.Host.Bindings do
       # or not it is named — after an author-written `[..., x]` the `_` is what keeps `x` on the
       # binding it named: `[..., x, _]`, where `[..., x]` would now read the new join. A standalone
       # `join` always composes an external query, so the slot anchors to the tail.
-      {:ok, declared |> append_joins([slot], true) |> render()}
+      declared |> append_joins([slot], true) |> render()
     else
       _ -> :error
     end
@@ -115,11 +115,23 @@ defmodule Mutare.Ecto.Host.Bindings do
   omitted one, and `:error` — never an empty list — for one the plugin cannot interpret.
   """
   @spec declarations(Condition.declaration()) :: result()
-  def declarations(%BindingList{entries: entries}), do: {:ok, render(entries)}
+  def declarations(%BindingList{entries: entries}), do: render(entries)
   def declarations(:omitted), do: {:ok, []}
   def declarations(:uninterpretable), do: :error
 
-  defp render(entries), do: Enum.map(entries, &declaration/1)
+  # Ecto can accept a join whose variable already appears in the preceding declaration.
+  # A single dynamic list rejects repeated names except for `_`, so leave such joins static.
+  defp render(entries) do
+    names = for entry <- entries, name = variable_name(entry), name != :_, do: name
+
+    if Enum.uniq(names) == names, do: {:ok, Enum.map(entries, &declaration/1)}, else: :error
+  end
+
+  defp variable_name(:ellipsis), do: nil
+  defp variable_name({:positional, {name, _, _}}), do: name
+  defp variable_name({:indexed, {name, _, _}, _}), do: name
+  defp variable_name({:named, _, {name, _, _}}), do: name
+  defp variable_name({:interpolated, _, {name, _, _}}), do: name
 
   # One entry, re-declared with fresh meta (the written nodes stay where they were written).
   defp declaration(:ellipsis), do: Binding.ellipsis()

@@ -1536,6 +1536,26 @@ defmodule Mutare.Ecto.HostTest do
       assert_compiles(src)
     end
 
+    test "a join that reuses a variable keeps its on predicate under the original declaration" do
+      # Ecto accepts these joins, but rejects the same name twice in a single dynamic list.
+      for query <- [
+            ~s|from(p in "posts", join: p in "others", on: p.id > 2)|,
+            ~s|join("posts", :inner, [{p, 0}], p in "others", on: p.id > 2)|,
+            ~s|join(from("posts", as: :post), :inner, [post: p], p in "others", on: p.id > 2)|
+          ] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q, do: #{query}
+        end
+        """
+
+        assert {"p.id > 2", "p.id >= 2"} in hosted(src)
+        refute metamutant(src) =~ "dynamic("
+        assert_builds(src, & &1.q())
+      end
+    end
+
     test "two entries over a literal source's one binding anchor its joins" do
       # A literal source is ONE binding, so the join is binding 1 — while a contiguous
       # `[{p, 0}, {q, 0}, c]` (or `[p, q, c]`) would call it binding 2.
