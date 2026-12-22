@@ -43,7 +43,7 @@ defmodule Mutare.Ecto.Host.Catalog do
   walked root fills (`Mutare.Ecto.Fragment.mutants/3`).
   """
   @spec own_catalog(Macro.t(), Config.t(), Mutare.Ecto.Walk.slot()) :: [Tag.t()]
-  def own_catalog(condition, config, root_slot \\ nil),
+  def own_catalog(condition, config, root_slot \\ :predicate),
     do: Fragment.mutants(condition, config, root_slot)
 
   # Pure production: each catalog tag becomes `Mutation.tagged(node, [family | finer])`.

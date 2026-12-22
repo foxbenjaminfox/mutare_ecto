@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EXISTS` retains mutations that can change the result through a correlated aggregate,
   separate evaluations of a computed grouping field, or a set-returning projection
   such as PostgreSQL's `generate_series`, including one an author's macro may expand to.
+- Emptying a row-valued `IN` list produces `false`. Other mutations preserve the tuple types
+  Ecto needs to compile the comparison. A `coalesce` drop skips replacements that Ecto
+  rejects or reads as filter, field or ordering syntax.
 - Ordering flips cover a standalone `{direction, expression}` pair. Dropping a limit removes
   every attached `with_ties` option. In a `from`, overridden or inactive tie modes no longer
   produce drops. A `with_ties(false)` stage produces none where the stages written beneath

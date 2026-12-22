@@ -435,7 +435,7 @@ defmodule Mutare.Ecto.Subquery do
   # `:value` its column is compared with.
   #
   # And each root says which call argument it fills (`t:Mutare.Ecto.Walk.slot/0`), because the
-  # catalog's grammar guards read the parent. A predicate fills none. A pair value fills the
+  # catalog's grammar guards read the parent. A predicate fills the filter root. A pair value fills the
   # right operand of the `==` Ecto builds from the pair, and Ecto rejects a literal `nil` there
   # just as it does in a written comparison. So `[value: coalesce(nil, r.value)]` gets no
   # `[value: nil]` drop.
@@ -444,7 +444,7 @@ defmodule Mutare.Ecto.Subquery do
   defp catalog_roots(value) do
     case Condition.shape(value) do
       {:predicate, _kind} ->
-        [{value, :condition, nil, & &1}]
+        [{value, :condition, :predicate, & &1}]
 
       {:keyword_filter, pairs} ->
         for {%Entry{value: pair_value}, index} <- Enum.with_index(pairs.entries) do

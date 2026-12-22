@@ -53,6 +53,12 @@ defmodule Mutare.Ecto.SemanticCases do
         end
       end
 
+      test "dropping the only row in a tuple IN predicate produces an empty result" do
+        predicate = "{p.id, p.views} in [{1, 10}]"
+        source = audit_source("from p in Post, where: #{predicate}, select: p.id")
+        assert H.assert_delivery(@repo, source, {predicate, "false"}, [:membership]) == {[1], []}
+      end
+
       if @repo == MyApp.PgRepo do
         test "a Postgres set-returning projection can empty an EXISTS subquery" do
           source =

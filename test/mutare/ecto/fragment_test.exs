@@ -641,6 +641,11 @@ defmodule Mutare.Ecto.FragmentTest do
   end
 
   describe "Coalesce" do
+    test "the catalog defaults to a filter root, where a bare pin would change grammar" do
+      refute :coalesce in families("coalesce(^value, false)")
+      assert :coalesce in families("not coalesce(^value, false)")
+    end
+
     test "the NULL fallback drops inside a hosted condition, alongside the operator swaps" do
       # Pinned operands isolate the two structural mutants: the comparison swap and the
       # coalesce drop (the pins' values are core's, upstream).

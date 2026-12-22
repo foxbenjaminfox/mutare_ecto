@@ -24,6 +24,7 @@ defmodule Mutare.Ecto.Scalar do
   # swap.
 
   alias Mutare.Ecto.{ExpressionWalk, Tag, Walk}
+  alias Mutare.Ecto.Host.Condition
 
   @behaviour Mutare.Ecto.Vocabulary
 
@@ -80,8 +81,8 @@ defmodule Mutare.Ecto.Scalar do
   # replaces it with `x`, which is a different kind of expression. Some slots restrict what they
   # accept:
   #
-  #   * a comparison operand may not be a literal `nil` ("comparison with nil is forbidden"), so
-  #     `coalesce(nil, p.v) > 0` has no `nil > 0` drop. A keyword-filter pair value is such an
+  #   * a comparison operand may not be `nil` or `^nil`. Ecto rejects one at expansion
+  #     and the other when building the query. A keyword-filter pair value is such an
   #     operand too, because Ecto builds `field == value` from the pair, and its caller says so
   #     (`Mutare.Ecto.Subquery`);
   #   * `type/2`'s first argument must be one of the forms its builder lists (`Mutare.Ecto.Walk.typable?/1`), so
@@ -91,26 +92,40 @@ defmodule Mutare.Ecto.Scalar do
   #     fields or dynamics rather than a value. So `select: coalesce(^override, count(r.id))`
   #     has no `select: ^override` drop.
   #
-  # Ecto rejects a violation when it expands the macro (which fails the whole metamutant build)
-  # or when it builds the query. The drop is withheld in those slots, because no written form
-  # there says "NULL where the fallback was". Ecto's other operand slots (probed on 3.14) accept
-  # whatever a `coalesce` argument can be. The slot reads through tuples and lists, so an
-  # element of a compared tuple counts as the comparison's operand, and an element of a `select`
-  # tuple counts as the `select` root. That withholds drops Ecto would accept
-  # (`{coalesce(nil, a), b} > t`, `select: {coalesce(^x, 0), p.id}`), a conservative loss.
+  # Ecto also gives lists and atoms special meaning at clause boundaries. A filter root
+  # dispatches pins and lists separately. A select list containing atoms denotes fields,
+  # as does an atom in an ordering or partition. A row IN list needs uniform quoted types,
+  # which dropping one row member's `coalesce` may change from :any to a concrete type.
   @comparisons [:==, :!=, :<, :>, :<=, :>=]
-  @pin_naming_clauses [:select, :select_merge, :order_by, :prepend_order_by]
 
+  defp fits?(x, :predicate), do: Condition.shape(x) == {:predicate, :expression}
+  defp fits?(_x, :row_member), do: false
+  defp fits?(x, :select_list), do: not (pin?(x) or is_atom(Mutare.AST.unwrap_literal(x)))
   defp fits?(x, {comparison, 2, _index}) when comparison in @comparisons, do: not nil_literal?(x)
   defp fits?(x, {:type, 2, 0}), do: Walk.typable?(x)
-  defp fits?(x, {clause, 3, 2}) when clause in @pin_naming_clauses, do: not pin?(x)
-  defp fits?(x, {:over, 2, 1}), do: not pin?(x)
+
+  defp fits?(x, {clause, 3, 2}) when clause in [:select, :select_merge] do
+    case Mutare.AST.unwrap_literal(x) do
+      atom when is_atom(atom) -> atom in [nil, true, false]
+      _ -> not pin?(x)
+    end
+  end
+
+  defp fits?(x, {clause, 3, 2}) when clause in [:order_by, :prepend_order_by],
+    do: field_expression?(x)
+
+  defp fits?(x, {:over, 2, 1}), do: field_expression?(x)
   defp fits?(_x, _slot), do: true
+
+  defp field_expression?(x) do
+    value = Mutare.AST.unwrap_literal(x)
+    not (pin?(x) or is_atom(value) or is_list(value))
+  end
 
   defp pin?(node), do: match?({:^, _meta, [_interior]}, node)
 
-  defp nil_literal?({:__block__, _meta, [nil]}), do: true
-  defp nil_literal?(node), do: is_nil(node)
+  defp nil_literal?({:^, _meta, [node]}), do: is_nil(Mutare.AST.unwrap_literal(node))
+  defp nil_literal?(node), do: is_nil(Mutare.AST.unwrap_literal(node))
 
   # `Mutare.Ecto.Vocabulary`: each swappable operator plus the coalesce drop's two positional
   # labels.

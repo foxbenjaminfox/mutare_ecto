@@ -151,7 +151,7 @@ defmodule Mutare.Ecto.Fragment do
   """
 
   alias Mutare.Calls
-  alias Mutare.Ecto.{Aggregate, Config, Scalar, Subquery, Tag, Walk}
+  alias Mutare.Ecto.{Aggregate, AST, Config, Scalar, Subquery, Tag, Walk}
 
   @behaviour Mutare.Ecto.Vocabulary
 
@@ -227,13 +227,13 @@ defmodule Mutare.Ecto.Fragment do
   catalog's own descent rule (`children/2`), and narrowed beneath an `is_nil` to the mutants not
   known to keep the node's NULL-ness (`observable/3`).
 
-  `root_slot` is the call argument the walked root fills in the Ecto expression. It is `nil` for
-  a whole condition. A caller that walks part of a larger expression passes the slot that part
+  `root_slot` describes how Ecto reads the root (`Mutare.Ecto.Walk`). A condition uses
+  `:predicate`. A caller that walks part of a larger expression passes the slot that part
   fills (`Mutare.Ecto.Subquery` does this for a keyword-filter pair value). A root of this walk
   is not necessarily the root of the Ecto expression.
   """
   @spec mutants(Macro.t(), Config.t(), Walk.slot()) :: [Tag.t()]
-  def mutants(condition, %Config{} = config, root_slot \\ nil),
+  def mutants(condition, %Config{} = config, root_slot \\ :predicate),
     do:
       Walk.mutants(
         condition,
@@ -418,10 +418,22 @@ defmodule Mutare.Ecto.Fragment do
   # exactly the rows the node is. (A subquery's interior mutants ride `local/3` too, and a query
   # has no rule, so they are never pruned.)
   @spec observable(Macro.t(), ctx(), Config.t()) :: [Tag.t()]
+  # Ecto infers :any for IN and EXISTS, but :boolean for NOT and literal false.
+  # In one row of a multi-row list, changing that type loses the entire tuple type.
+  defp observable(node, {:row_member, :value}, config) do
+    for tag <- local(node, :row_member, config),
+        untyped_membership?(node) == untyped_membership?(tag.node),
+        do: tag
+  end
+
   defp observable(node, {position, :value}, config), do: local(node, position, config)
 
   defp observable(node, {position, :nullness}, config),
     do: node |> local(position, config) |> Enum.reject(&same_nullness?(node, &1.node))
+
+  defp untyped_membership?({:in, _, [_, _]}), do: true
+  defp untyped_membership?({:exists, _, [_]}), do: true
+  defp untyped_membership?(_), do: false
 
   # Known to be NULL on exactly the same rows: both never NULL, or the same rule over the same
   # operands. Two unknowns are not the same unknown.
@@ -622,8 +634,9 @@ defmodule Mutare.Ecto.Fragment do
   # which may hold a `dynamic` Ecto expands at each occurrence, so each of its occurrences drops
   # alone. Only a literal list
   # the author wrote qualifies: a pinned `^list`, a field reference, or a subquery right-hand
-  # side has no written elements to drop. A singleton drops to `x in []` (constantly false —
-  # still valid, trivially killable SQL). Tagged `"element"` so `# mutare:ignore[ecto:element]`
+  # side has no written elements to drop. Emptying a list of rows must emit `false` directly.
+  # Ecto infers the left tuple's type from the list, so it rejects `{x, y} in []`.
+  # Tagged `"element"` so `# mutare:ignore[ecto:element]`
   # names the drops apart from the polarity flip.
   defp element_drops({:in, meta, [l, {:__block__, lmeta, [elems]}]}) when is_list(elems) do
     keys =
@@ -635,7 +648,14 @@ defmodule Mutare.Ecto.Fragment do
     |> Enum.uniq()
     |> Enum.map(fn key -> for {elem, k} <- Enum.zip(elems, keys), k != key, do: elem end)
     |> Enum.uniq_by(&Sourceror.strip_meta/1)
-    |> Enum.map(&Tag.new(:membership, {:in, meta, [l, {:__block__, lmeta, [&1]}]}, "element"))
+    |> Enum.map(fn remaining ->
+      predicate =
+        if remaining == [] and AST.tuple_literal?(l),
+          do: Mutare.AST.literal(false),
+          else: {:in, meta, [l, {:__block__, lmeta, [remaining]}]}
+
+      Tag.new(:membership, predicate, "element")
+    end)
   end
 
   defp element_drops(_node), do: []
@@ -750,7 +770,7 @@ defmodule Mutare.Ecto.Fragment do
   # The registry of known Ecto DSL forms and the argument positions whose literal is *structural*
   # — part of the SQL the query builder emits, not data (see the moduledoc) — keyed off the
   # `{parent_form, arity, index}` the walk threads down (`Mutare.Ecto.Walk.child_slot/3`). The
-  # top-level condition has no parent (`nil`) and is never structural.
+  # top-level condition is never structural.
   #
   #   * `fragment(template, …)`        — arg 0 is the SQL template (any arity)
   #   * `datetime_add(_, _, interval)` — arg 2 is the interval unit

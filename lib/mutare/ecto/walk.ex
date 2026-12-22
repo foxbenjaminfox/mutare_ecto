@@ -59,7 +59,7 @@ defmodule Mutare.Ecto.Walk do
 
   alias Mutare.Calls
   alias Mutare.Ecto.AST.QueryCall
-  alias Mutare.Ecto.{Subquery, Tag}
+  alias Mutare.Ecto.{AST, Subquery, Tag}
   alias Mutare.Mutator.Mutation
 
   @typedoc "Reconstructs the walked root (or, for a child, its parent) around a replacement node."
@@ -81,11 +81,17 @@ defmodule Mutare.Ecto.Walk do
   @type local(ctx) :: (Macro.t(), ctx -> [Tag.t()])
 
   @typedoc """
-  The call argument a node fills, as `{parent_form, arity, index}` — or `nil` for the walked
-  root. The key both catalogs read a parent's grammar by (`Mutare.Ecto.Fragment`'s
-  structural-position registry, `Mutare.Ecto.Scalar`'s coalesce-drop guard).
+  The grammar at a node. Usually the call argument `{parent_form, arity, index}`,
+  `:predicate` for a filter root, or `nil` for an unconstrained root. Lists distinguish
+  select elements (`:select_list`) and members of rows in a multi-row IN list
+  (`:row_member`). Both the literal and coalesce catalogs consult this context.
   """
-  @type slot :: {term(), non_neg_integer(), non_neg_integer()} | nil
+  @type slot ::
+          {term(), non_neg_integer(), non_neg_integer()}
+          | :predicate
+          | :select_list
+          | :row_member
+          | nil
 
   @doc """
   Every node of `root` the `children` rule admits, in pre-order (a node before its subtree), as
@@ -382,7 +388,8 @@ defmodule Mutare.Ecto.Walk do
 
   @doc """
   A child's `t:slot/0`, from its parent and the parent's own slot. A Sourceror block, a written
-  list and a tuple (either AST form) are transparent syntax: their elements keep the enclosing
+  list outside the special slots above, and a tuple (either AST form) are transparent syntax.
+  Their elements keep the enclosing
   *call's* slot, because Ecto's constraints are on call arguments (a `json_extract_path` path
   element is constrained as the path argument is; a tuple compared with `>` is that comparison's
   operand).
@@ -390,6 +397,20 @@ defmodule Mutare.Ecto.Walk do
   @spec child_slot(Macro.t(), non_neg_integer(), slot()) :: slot()
   def child_slot({:__block__, _meta, _args}, _index, slot), do: slot
   def child_slot({:{}, _meta, _elements}, _index, slot), do: slot
+
+  # A list at the root of a select can be a field take. In a row IN list, Ecto
+  # infers the left tuple's type only if every right-hand row has the same type.
+  def child_slot(list, _index, {name, 3, 2})
+      when is_list(list) and name in [:select, :select_merge],
+      do: :select_list
+
+  def child_slot([first, _ | _], _index, {:in, 2, 1} = slot),
+    do: if(AST.tuple_literal?(first), do: :row_member, else: slot)
+
+  # These functions inherit their first argument's quoted type.
+  def child_slot({name, _, _}, 0, :row_member)
+      when name in [:min, :max, :first_value, :last_value, :nth_value, :lag, :lead],
+      do: :row_member
 
   def child_slot({form, _meta, args}, index, _slot) when is_list(args),
     do: {form, length(args), index}

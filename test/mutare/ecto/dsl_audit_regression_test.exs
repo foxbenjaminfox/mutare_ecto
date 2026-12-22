@@ -263,6 +263,7 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
     for clause <- ["where", "select"],
         refused <- [
           "coalesce(nil, p.value) > 0",
+          "p.value == coalesce(^nil, 0)",
           "type(coalesce(p.value > 0, false), :boolean)"
         ] do
       source = fixture(~s|from p in "audit_rows", #{clause}: #{refused}|)
@@ -274,12 +275,13 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
 
   test "a coalesce drop is kept where the parent accepts what it wraps" do
     for clause <- ["where", "select"],
-        {parent, coalesce} <- [
-          {"coalesce(p.value, nil) > 0", "coalesce(p.value, nil)"},
-          {"type(coalesce(p.value, 0), :integer) > 0", "coalesce(p.value, 0)"}
+        {parent, coalesce, replacement} <- [
+          {"coalesce(p.value, nil) > 0", "coalesce(p.value, nil)", "p.value"},
+          {"p.value == coalesce(^1, 0)", "coalesce(^1, 0)", "^1"},
+          {"type(coalesce(p.value, 0), :integer) > 0", "coalesce(p.value, 0)", "p.value"}
         ] do
       source = fixture(~s|from p in "audit_rows", #{clause}: #{parent}|)
-      assert_rewrite(source, [:coalesce], coalesce, "p.value")
+      assert_rewrite(source, [:coalesce], coalesce, replacement)
       assert_builds(source, & &1.q(), only([:coalesce]))
     end
   end

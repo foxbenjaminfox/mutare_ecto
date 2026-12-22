@@ -77,6 +77,16 @@ defmodule Mutare.Ecto.AST do
     end
   end
 
+  @doc "A written row tuple, including the two-element form Sourceror wraps as a literal."
+  @spec tuple_literal?(Macro.t()) :: boolean()
+  def tuple_literal?(node) do
+    case Mutare.AST.unwrap_literal(node) do
+      {_, _} -> true
+      {:{}, _, _} -> true
+      _ -> false
+    end
+  end
+
   @doc """
   Re-wrap `pair` in the same Sourceror wrapper `node` carried, as `rewrap_list/2` does a list.
   """

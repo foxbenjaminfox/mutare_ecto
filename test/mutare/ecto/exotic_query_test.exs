@@ -30,6 +30,52 @@ defmodule Mutare.Ecto.ExoticQueryTest do
     """
   end
 
+  describe "coalesce drops at Ecto grammar boundaries" do
+    @coalesce [mutators: [{Mutare.Ecto, families: [:coalesce]}]]
+
+    test "a dropped fallback cannot turn a parameter or list into a whole filter" do
+      for clause <- [
+            ~s|where: coalesce(^"true", false)|,
+            "having: coalesce([1], false)",
+            "join: c in MyApp.Post, on: coalesce(^nil, p.published)",
+            "where: exists(from c in MyApp.Post, where: coalesce([1], false))"
+          ],
+          delivery <- [:auto, :static] do
+        opts = [mutators: [{Mutare.Ecto, condition_delivery: delivery, families: [:coalesce]}]]
+        assert assert_builds(query(clause), & &1.q(), opts) == []
+      end
+
+      src = query("where: not coalesce(^nil, p.published)")
+      assert [{"coalesce(^nil, p.published)", "^nil"}] = ecto_diffs(src, @coalesce)
+    end
+
+    test "a projection stays an expression, even in a list" do
+      for projection <- [
+            "coalesce(:active, p.title)",
+            "[coalesce(nil, p.views), p.views + 1]",
+            "[p.id, coalesce(false, p.published)]"
+          ] do
+        src = query("select: #{projection}")
+        assert assert_builds(src, & &1.q(), @coalesce) == []
+      end
+
+      for projection <- ["coalesce(nil, p.views)", "{p.id, coalesce(false, p.published)}"] do
+        assert [_drop] = assert_builds(query("select: #{projection}"), & &1.q(), @coalesce)
+      end
+    end
+
+    test "an ordering or partition term cannot become a shorthand field" do
+      for clause <- [
+            "order_by: coalesce(false, p.published)",
+            "order_by: [asc: coalesce(nil, p.views)]",
+            "select: over(row_number(), partition_by: coalesce(false, p.published))",
+            "select: over(row_number(), order_by: [desc: coalesce(true, p.published)])"
+          ] do
+        assert assert_builds(query(clause), & &1.q(), @coalesce) == []
+      end
+    end
+  end
+
   # A stage drop is diffed over the pipe up to the stage and collapses to the pipe upstream of
   # it: the stage's text is in the original and gone from the replacement.
   defp stage_dropped?(diffs, stage),
@@ -975,6 +1021,39 @@ defmodule Mutare.Ecto.ExoticQueryTest do
   end
 
   describe "tuple comparison" do
+    test "emptying an IN list of rows yields false without losing the comparison's tuple type" do
+      for {fields, rows} <- [
+            {"{p.id, p.views}", "[{1, 10}]"},
+            {"{p.id, p.views}", "[{1, 10}, {1, 10}]"},
+            {"{p.id, p.user_id, p.views}", "[{1, 1, 10}]"}
+          ],
+          {op, expected} <- [{"in", "false"}, {"not in", "not false"}] do
+        predicate = "#{fields} #{op} #{rows}"
+        src = query("where: #{predicate}")
+        sites = assert_builds(src, & &1.q(), @all)
+        assert Enum.any?(sites, &(&1.mutated_code == expected and "element" in &1.variant))
+        assert Enum.any?(sites, &(&1.original_code == "10" and &1.mutated_code == "11"))
+      end
+    end
+
+    test "row membership keeps nonempty drops and changes that preserve the row types" do
+      predicate = "{p.id, p.views} in [{coalesce(1, 2), 10}, {^1, 20}]"
+      src = query("where: #{predicate}")
+      sites = assert_builds(src, & &1.q(), @all)
+      assert Enum.count(sites, &("element" in &1.variant)) == 2
+      refute Enum.any?(sites, &("coalesce" in &1.variant))
+      assert Enum.any?(sites, &(&1.mutated_code == "11"))
+    end
+
+    test "changing a nested membership must preserve the type shared by all rows" do
+      for op <- ["in", "not in"] do
+        predicate = "{p.published, p.views} in [{p.id #{op} [1], 2}, {p.id #{op} [2], 5}]"
+        sites = assert_builds(query("where: #{predicate}"), & &1.q(), @all)
+        assert Enum.count(sites, &("in" in &1.variant)) == 1
+        assert Enum.count(sites, &("element" in &1.variant)) == 4
+      end
+    end
+
     test "a tuple compared as a unit is walked: each literal element mutates, and the weave compiles" do
       # Ecto's `{p.views, p.id} > {^min, 1}` (SQL's row-value comparison) is hosted like any
       # condition; the literal element inside the tuple is fragment data, not a cast spec, so it

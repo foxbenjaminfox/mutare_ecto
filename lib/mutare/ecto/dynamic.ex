@@ -59,11 +59,12 @@ defmodule Mutare.Ecto.Dynamic do
       ) do
     case body(args) do
       {condition, index} ->
-        # The shared in-fragment catalog (`Mutare.Ecto.Host.Catalog.own_catalog/2`), each tag
+        # The shared in-fragment catalog (`Mutare.Ecto.Host.Catalog.own_catalog/3`), each tag
         # rebuilt into the whole call; its anchor survives the rebuild (`Tag.map_node/2`). For a
         # top-level-pin body the catalog is empty — the sub-contract below carries its interior.
+        # The body is an unconstrained root (`nil`), not a filter's `:predicate` (`body/1`).
         own =
-          for tag <- Catalog.own_catalog(condition, config),
+          for tag <- Catalog.own_catalog(condition, config, nil),
               do: Tag.map_node(tag, &QueryCall.replace_arg(call, index, &1))
 
         # mutare:ignore[operand_swap] equivalent — two independent mutant lists, consumed as a set
