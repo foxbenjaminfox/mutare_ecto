@@ -756,6 +756,8 @@ defmodule Mutare.Ecto.Fragment do
   # renders as unary minus (`-1` is `-(1)` in the AST) — rejected at expansion, which would
   # poison the whole metamutant build. So an integer index keeps only its non-negative mutants;
   # every other literal kind mutates as usual.
+  # (A window function's count has its own floor, which is not this catalog's to keep:
+  # `Mutare.Ecto.Window.count_guard/1`.)
   defp json_path_mutants({:__block__, _meta, [int]}) when is_integer(int) do
     int
     |> Mutare.AST.numeric_alternatives(1, 0)

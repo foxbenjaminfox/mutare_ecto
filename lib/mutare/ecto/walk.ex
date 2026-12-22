@@ -59,7 +59,7 @@ defmodule Mutare.Ecto.Walk do
 
   alias Mutare.Calls
   alias Mutare.Ecto.AST.QueryCall
-  alias Mutare.Ecto.{AST, Subquery, Tag}
+  alias Mutare.Ecto.{AST, Subquery, Tag, Window}
   alias Mutare.Mutator.Mutation
 
   @typedoc "Reconstructs the walked root (or, for a child, its parent) around a replacement node."
@@ -114,13 +114,18 @@ defmodule Mutare.Ecto.Walk do
   Every **single-point** mutant of `root` under the `local` per-node catalog: for each position
   the `children` rule admits, each of `local`'s alternatives for that one node, rebuilt into the
   whole `root` with its family/label (`Mutare.Ecto.Tag`) carried up unchanged — and **anchored**
-  at the node it replaces (see "Node-level attribution" in the module comment).
+  at the node it replaces (see "Node-level attribution" in the module comment). A mutant that
+  puts a window function's count below one is not among them (`Mutare.Ecto.Window.count_guard/1`).
   """
   @spec mutants(Macro.t(), ctx, children(ctx), local(ctx)) :: [Tag.t()] when ctx: var
   def mutants(root, ctx, children, local) do
+    keeps_counts? = Window.count_guard(root)
+
     for {node, node_ctx, rebuild} <- positions(root, ctx, children),
         tag <- local.(node, node_ctx),
-        do: tag |> anchor(node) |> Tag.map_node(rebuild)
+        tag = tag |> anchor(node) |> Tag.map_node(rebuild),
+        keeps_counts?.(tag.node),
+        do: tag
   end
 
   # The stamp happens here — the one moment the original node is still in hand (the rebuild

@@ -83,6 +83,99 @@ defmodule Mutare.Ecto.ExoticQueryTest do
       Enum.any?(diffs, fn {original, mutated} -> original =~ stage and not (mutated =~ stage) end)
 
   describe "window functions (windows/over)" do
+    test "bucket counts and row numbers stay positive, while lag still reaches zero" do
+      for {call, alternatives} <- [
+            {"ntile(2)", ["1", "3"]},
+            {"nth_value(p.views, 1)", ["2"]},
+            {"lag(p.views, 1)", ["0", "2"]}
+          ] do
+        src = """
+        defmodule Q do
+          import Ecto.Query
+          def q do
+            rank = dynamic([p], over(#{call}, order_by: p.id))
+            from p in MyApp.Post, select: ^rank
+          end
+        end
+        """
+
+        sites = assert_builds(src, & &1.q(), @all)
+        assert Enum.sort(Enum.map(sites, & &1.mutated_code)) == alternatives
+      end
+    end
+
+    test "no mutant puts a written count below one, pinned or computed from written integers" do
+      opts = [mutators: [:integer, :arithmetic, {Mutare.Ecto, families: :all}]]
+
+      for {call, expected} <- [
+            # A pinned literal is core's to mutate, through the island.
+            {"ntile(^1)", [{"1", "2"}]},
+            {"nth_value(p.views, ^1)", [{"1", "2"}]},
+            {"ntile(^(1 + 1))", [{"1", "0"}, {"1", "0"}, {"1", "2"}, {"1", "2"}]},
+            # Query-side arithmetic over written integers: the value is what counts, so a
+            # literal may reach zero (`1 + 0`) where the swapped operator may not (`1 - 1`).
+            {"nth_value(p.views, 1 + 1)", [{"1", "0"}, {"1", "0"}, {"1", "2"}, {"1", "2"}]},
+            {"ntile(2 - 1)", [{"1", "0"}, {"2", "3"}, {"2 - 1", "2 + 1"}]},
+            {"ntile(3 - ^1)",
+             [{"1", "0"}, {"1", "2"}, {"3", "2"}, {"3", "4"}, {"3 - ^1", "3 + ^1"}]},
+            # What a variable takes part in is not a written constant: core's mutants stand.
+            {"ntile(^(n - 1))", [{"1", "0"}, {"1", "2"}, {"n - 1", "n + 1"}]},
+            # An offset may be zero.
+            {"lag(p.views, ^1)", [{"1", "0"}, {"1", "2"}]}
+          ] do
+        src = """
+        defmodule Q do
+          import Ecto.Query
+          def q(n) do
+            rank = dynamic([p], over(#{call}, order_by: p.id))
+            from p in MyApp.Post, select: ^%{rank: rank, n: n}
+          end
+        end
+        """
+
+        sites = assert_builds(src, & &1.q(3), opts)
+        assert Enum.sort(for s <- sites, do: {s.original_code, s.mutated_code}) == expected, call
+      end
+    end
+
+    test "a count's floor holds in a select and an order_by, in both spellings" do
+      opts = [mutators: [{Mutare.Ecto, families: [:arithmetic]}]]
+
+      for {query, expected} <- [
+            {"from p in MyApp.Post, select: over(nth_value(p.views, 1 + 1), order_by: p.id)", []},
+            {"from p in MyApp.Post, order_by: over(ntile(0 + 1), order_by: p.id)", []},
+            {"MyApp.Post |> select([p], over(ntile(2 - 1), order_by: p.id))", ["2 + 1"]},
+            {"from p in MyApp.Post, where: p.id in subquery(from c in MyApp.Post, select: over(ntile(1 + 1), order_by: c.id))",
+             []}
+          ] do
+        src = "defmodule Q do\n  import Ecto.Query\n  def q, do: #{query}\nend"
+        assert Enum.map(assert_builds(src, & &1.q(), opts), & &1.mutated_code) == expected
+      end
+    end
+
+    test "a count is read only as the function of an over, outside a pin" do
+      opts = [mutators: [:integer, {Mutare.Ecto, families: :all}]]
+
+      ones = fn condition ->
+        src = """
+        defmodule Q do
+          import Ecto.Query
+          def ntile(n), do: n
+          def q, do: from(p in MyApp.Post, where: #{condition})
+        end
+        """
+
+        sites = assert_builds(src, & &1.q(), opts)
+        Enum.sort(for s <- sites, s.original_code == "1", do: s.mutated_code)
+      end
+
+      # Inside a pin, `ntile(1)` calls an Elixir function, which may well take zero.
+      assert ones.("p.id == ^ntile(1)") == ["0", "2"]
+
+      # A query built inside a pin keeps the floor through its own walk.
+      assert ones.("^dynamic([p], over(ntile(1), order_by: p.id) > 5)") == ["2"]
+    end
+
     test "a windows: definition and a named-window over/2 are left untouched" do
       src = """
       defmodule Q do

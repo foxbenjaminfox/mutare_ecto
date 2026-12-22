@@ -182,7 +182,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `island.ex` | the interpolation-island seam; home of subcontracting to core and relaying producer-attributed mutants |
 | `island/policy.ex` | the structural role policy: held keyword keys / result literals, whole-interior set comparison and its approximations, and the Ecto-producer exemption |
 | `walk.ex` | the one structural walk under every catalog; home of the author-macro rule, node-level attribution, the call-argument slot a node fills (`child_slot/3`), and of what counts as an expansion the source does not show (`opaque_call?/2`), including a call in a slot Ecto validates before escaping (`over`'s function, `type/2`'s operand: `expanded_argument?/2`) and an argument Ecto expands at compile time (a select take's field list, a fragment's template) |
-| `window.ex` | shared `over/2` grammar: structural window names, keys, directions and shorthand fields, with traversable value expressions |
+| `window.ex` | shared `over/2` grammar: structural window names, keys, directions and shorthand fields, with traversable value expressions; home of the floor of one under an `ntile` count and an `nth_value` row (`count_guard/1`, asked by `walk.ex` and `island.ex`) |
 | `expression_walk.ex` | the value-expression rules over `walk.ex` (the `over/2` `order_by:` refinement) |
 | `value_catalog.ex` | capability → catalog dispatch for an in-place clause value, and the ordering-position rule (`position/1`) |
 | `ordering.ex` | direction / nulls-placement flips and the implicit-`asc` re-tag; home of the engine-default NULL placement table and of why `order_by` is never dropped |

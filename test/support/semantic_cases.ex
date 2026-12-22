@@ -59,6 +59,17 @@ defmodule Mutare.Ecto.SemanticCases do
         assert H.assert_delivery(@repo, source, {predicate, "false"}, [:membership]) == {[1], []}
       end
 
+      test "changing a dynamic NTILE bucket count changes the partition" do
+        source =
+          audit_source("""
+          value = dynamic([p], over(ntile(2), order_by: p.id))
+          from p in Post, select: ^value, order_by: p.id
+          """)
+
+        assert H.assert_delivery(@repo, source, {"2", "3"}, [:integer_literal]) ==
+                 {[1, 1, 2], [1, 2, 3]}
+      end
+
       if @repo == MyApp.PgRepo do
         test "a Postgres set-returning projection can empty an EXISTS subquery" do
           source =

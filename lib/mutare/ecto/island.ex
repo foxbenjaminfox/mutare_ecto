@@ -18,9 +18,11 @@ defmodule Mutare.Ecto.Island do
   # Only condition owners collect these islands. Pins in other clause values (a bound,
   # ordering or projection) remain raw and unwalked, so moving an expression from a variable
   # into such a pin changes coverage (NOTES "Pins outside a condition are not sub-contracted").
-  # Structural filtering belongs to `Mutare.Ecto.Island.Policy`.
+  # Structural filtering belongs to `Mutare.Ecto.Island.Policy`. A pin that stands as a window
+  # function's count keeps the count's floor, read off the rebuilt condition by the rule the
+  # plugin's own mutants answer to (`Mutare.Ecto.Window.count_guard/1`).
 
-  alias Mutare.Ecto.{Context, Fragment}
+  alias Mutare.Ecto.{Context, Fragment, Window}
   alias Mutare.Ecto.Island.Policy
   alias Mutare.Mutator.Mutation
 
@@ -39,10 +41,14 @@ defmodule Mutare.Ecto.Island do
     # call's lexical environment, in which core resolves the island before analyzing it (a
     # nested `dynamic` keeps its `:raw` route, an author's `:skip` macro stays opaque). The
     # plugin's own struct never crosses.
+    keeps_counts? = Window.count_guard(condition)
+
     for {interior, role, rebuild} <- Fragment.islands(condition, root_role),
         mutation <- Mutare.Analyze.collect_expression(interior, specs, core),
-        Policy.allows?(mutation.producer, role, interior, mutation.node) do
-      Mutation.map_node(mutation, &deliver.(rebuild.(&1)))
+        Policy.allows?(mutation.producer, role, interior, mutation.node),
+        mutation = Mutation.map_node(mutation, rebuild),
+        keeps_counts?.(mutation.node) do
+      Mutation.map_node(mutation, deliver)
     end
   end
 end

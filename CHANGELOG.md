@@ -25,7 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Emptying a row-valued `IN` list produces `false`. Other mutations preserve the tuple types
   Ecto needs to compile the comparison. A `coalesce` drop skips replacements that Ecto
   rejects or reads as filter, field or ordering syntax.
-- Author macros that resemble windows or field reads no longer break the original query.
+- Window mutations keep an `ntile` bucket count and an `nth_value` row number at one or more
+  where the count is a written integer, pinned (`ntile(^1)`) or not, or arithmetic over
+  written integers (`1 + 1`). A count that a variable or a call takes part in (`^n`,
+  `^(a + 1)`) is mutated as before. Author macros that resemble windows or field reads no
+  longer break the original query.
 - Ordering flips cover a standalone `{direction, expression}` pair. Dropping a limit removes
   every attached `with_ties` option. In a `from`, overridden or inactive tie modes no longer
   produce drops. A `with_ties(false)` stage produces none where the stages written beneath
