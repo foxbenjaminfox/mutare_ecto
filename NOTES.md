@@ -1002,11 +1002,11 @@ indexed positional to Ecto before it is ever a named one); `BindingList.parse/1`
 of such entries, `[]` included; only `transpositions/1` asks what is reorderable (plain
 positionals — an indexed entry carries its own position, so transposing it is a no-op).
 **Position vs. shape:** both condition macros end `(…, binding \\ [], expr)`, so the call's
-effective arity says whether a declaration was written and where; `Host.Condition.locate/3`
+effective arity says whether a declaration was written and where; `Host.Condition.locate/2`
 reads that slot and reports it *written*, *omitted*, or *uninterpretable*, and
 `Host.Bindings` answers `{:ok, declarations} | :error` so the third can never be rendered as
-the second. (`find/1` survives for `BindingReorder` alone, where skipping an unread list costs
-that reorder its mutants and nothing else.) **Entries vs. nodes:** placement used to tell a
+the second. `BindingReorder` reads the declaration at its macro's binding position too.
+**Entries vs. nodes:** placement used to tell a
 named declaration from a positional one by re-reading the rendered node's shape
 (`named?({_, _})`), which an indexed `{p, 0}` would have satisfied; it now works on parsed
 entries and renders once.

@@ -246,9 +246,9 @@ Each is the conclusion; the canonical statement is in the named module.
   (a `from` source list reorders at the whole-`from` level, `Mutare.Ecto.Query`).
 - **A declaration the plugin cannot read is never an empty one.** A re-declaring consumer
   locates the declaration by position and never weaves on `:error` (the condition is rebuilt
-  whole-call instead); only the reorder may search by shape (`BindingList.find/1`), where an
-  unread list costs its own mutants and nothing else. `Mutare.Ecto.Host.Condition`,
-  `Mutare.Ecto.Host.Bindings`, `Mutare.Ecto.StaticCondition`.
+  whole-call instead). The reorder also reads by position so it never swaps a projection.
+  `Mutare.Ecto.Host.Condition`, `Mutare.Ecto.Host.Bindings`, `Mutare.Ecto.StaticCondition`,
+  `Mutare.Ecto.BindingReorder`.
 - **Stay inside the single build.** Any in-query mutation must be `^`-pinned behind the selector —
   a bare `case` in a query position poisons compilation. New query-position families go through
   the host (`Mutare.Ecto.Host`); the pin-only bound bump (`Mutare.Ecto.Bound`) is the precedent.

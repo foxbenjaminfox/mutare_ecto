@@ -40,15 +40,14 @@ defmodule Mutare.Ecto.NormalizedASTTest do
       assert Sourceror.to_string(swapped) == "[b, ..., a, post: p]"
     end
 
-    test "finds the first list and transposes only non-underscore positional bindings" do
-      args = [parse("query"), parse("[_ignored, a, _, b]"), parse("[a.x, b.y]")]
-      assert {1, %BindingList{} = list} = BindingList.find(args)
+    test "transposes only non-underscore positional bindings" do
+      assert {:ok, list} = BindingList.parse(parse("[_ignored, a, _, b]"))
 
       assert Enum.map(BindingList.transpositions(list), &Sourceror.to_string/1) == [
                "[_ignored, b, _, a]"
              ]
 
-      assert BindingList.find([parse("query"), parse("[a.x, b.y]")]) == nil
+      assert BindingList.parse(parse("[a.x, b.y]")) == :error
     end
 
     test "does not emit an unchanged transposition for repeated names" do
@@ -84,12 +83,9 @@ defmodule Mutare.Ecto.NormalizedASTTest do
       assert BindingList.transpositions(indexed) == []
     end
 
-    test "the empty list is a declaration (of nothing), but find/1 skips it" do
-      assert {:ok, %BindingList{entries: []}} = BindingList.parse(parse("[]"))
-
-      args = [parse("query"), parse("[]"), parse("[a, b]")]
-      assert {2, %BindingList{}} = BindingList.find(args)
-      assert BindingList.find([parse("query"), parse("[]")]) == nil
+    test "the empty list declares nothing and has no transpositions" do
+      assert {:ok, %BindingList{entries: []} = list} = BindingList.parse(parse("[]"))
+      assert BindingList.transpositions(list) == []
     end
 
     test "one entry outside the grammar makes the whole list uninterpretable" do

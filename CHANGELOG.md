@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Binding reorders target the declaration even when a projection resembles a binding list.
 - Repo mutations respect the first `on_conflict` option. Generated
   `insert_or_update` replacements work when the caller excludes `Kernel.==/2`.
   Changeset mutations preserve constraint match modes and `check_constraint` option keys.

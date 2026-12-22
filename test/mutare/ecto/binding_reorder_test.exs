@@ -425,10 +425,50 @@ defmodule Mutare.Ecto.BindingReorderTest do
       assert_compiles(src)
     end
 
+    test "an unreadable declaration never makes the projection reorder" do
+      for stage <- [
+            "select(query, [p, {q, index}], [p, q])",
+            "query |> select([p, {q, index}], [p, q])"
+          ] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q(index) do
+            query = from(p in MyApp.Post, cross_join: q in MyApp.User)
+            #{stage}
+          end
+        end
+        """
+
+        assert_builds(src, & &1.q(1))
+        assert ecto_diffs(src, mutators: [{Mutare.Ecto, families: [:binding_reorder]}]) == []
+      end
+    end
+
+    test "a list body never substitutes for an omitted or empty declaration" do
+      for code <- [
+            "dynamic([a, b])",
+            "dynamic([], [a, b])",
+            "select(query, [a, b])",
+            "select(query, [], [a, b])"
+          ] do
+        assert reorder_renders(code) == []
+      end
+    end
+
+    test "a join's declaration precedes the source whether or not options follow it" do
+      assert reorder_renders(~s|join(query, :cross, "posts")|) == []
+
+      assert reorder_renders(~s|join(query, :cross, [a, b], "posts")|) == [
+               ~s|join(query, :cross, [b, a], "posts")|
+             ]
+
+      assert reorder_renders(~s'query |> join(:inner, [a, b], "posts", on: a.id == b.id)') == [
+               ~s|join(:inner, [b, a], "posts", on: a.id == b.id)|
+             ]
+    end
+
     test "a list of field accesses / atoms is not a binding list (no swap, no crash)" do
-      # BindingList.find/1 tests every list argument through BindingList.parse/1; a select/group_by
-      # list of field accesses or field names has no binding entries, so it is never mistaken for a
-      # binding list and the non-binding shape does not raise.
       assert reorder_renders("select(query, [u.x, u.y])") == []
       assert reorder_renders("group_by(query, [:id, :name])") == []
     end

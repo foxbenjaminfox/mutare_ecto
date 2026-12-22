@@ -36,22 +36,25 @@ defmodule Mutare.Ecto.BindingReorder do
   @doc "Binding-reorder mutants for `node` as `:binding_reorder` tags, or `[]`."
   @spec mutations(QueryCall.t(), Mutare.Ecto.Context.t()) :: [Tag.t()]
   @impl Mutare.Ecto.SubMutator
-  # Receives the Dispatcher-normalized `QueryCall` (see `Mutare.Ecto.SubMutator`), so every written
-  # form reorders alike and `rebuild` re-emits the swap as written. Dispatcher reaches here only
-  # for a binding-list macro, so there is no shape to guard against.
-  def mutations(%QueryCall{} = call, _context), do: reorders(call)
-
-  # One mutant per pair of reorderable positional bindings, used or not (see the moduledoc).
-  defp reorders(%QueryCall{args: args} = call) do
-    case BindingList.find(args) do
-      {index, binding_list} ->
-        for swapped <- BindingList.transpositions(binding_list) do
-          new_args = List.replace_at(args, index, swapped)
-          Tag.new(:binding_reorder, QueryCall.rebuild(call, new_args))
-        end
-
-      nil ->
-        []
+  def mutations(%QueryCall{name: name, args: args} = call, _context) do
+    with {index, node} <- declaration(name, args),
+         {:ok, bindings} <- BindingList.parse(node) do
+      for swapped <- BindingList.transpositions(bindings) do
+        Tag.new(:binding_reorder, QueryCall.replace_arg(call, index, swapped))
+      end
+    else
+      _ -> []
     end
   end
+
+  # QueryCall includes the piped query. Only the declaration slot can reorder, even when
+  # the projection looks just like a declaration (`select(q, [{a, i}, b], [a, b])`).
+  defp declaration(:dynamic, [bindings, _expr]), do: {0, bindings}
+  defp declaration(:join, [_query, _qual, bindings, _expr]), do: {2, bindings}
+  defp declaration(:join, [_query, _qual, bindings, _expr, _opts]), do: {2, bindings}
+
+  defp declaration(name, [_query, bindings, _expr]) when name not in [:join, :with_cte, :dynamic],
+    do: {1, bindings}
+
+  defp declaration(_name, _args), do: nil
 end
