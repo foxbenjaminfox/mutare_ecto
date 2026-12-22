@@ -383,7 +383,12 @@ defmodule Mutare.Ecto.Fragment do
 
   # A child's context, from its parent: where it sits (`Mutare.Ecto.Walk.child_slot/3` — the key
   # the literal arms consult, `structural_position?/1` and `json_path_position?/1`), and what is
-  # observed of it. The top-level condition has no parent (`nil`) and is never structural.
+  # observed of it. The top-level condition is never structural.
+  # Only a take over a binding names columns. A map/2 over an expression is an author macro.
+  defp child_ctx({take, _, [{var, _, context}, _fields]}, 1, {_position, observed})
+       when take in [:map, :struct] and is_atom(var) and is_atom(context),
+       do: {{:select_take, 2, 1}, observed}
+
   defp child_ctx(parent, index, {position, observed}),
     do: {Walk.child_slot(parent, index, position), child_observed(parent, index, observed)}
 
@@ -780,6 +785,8 @@ defmodule Mutare.Ecto.Fragment do
   #   * `type(_, type)`                — arg 1 is the cast type
   #   * `field(_, name)`               — arg 1 is the column name (a mutated name is a wrong —
   #                                      usually nonexistent — column, not a live mutant)
+  #   * `map(_, fields)` /
+  #     `struct(_, fields)`            — the columns a dynamic projection takes from a binding
   #   * `count(_, :distinct)`          — arg 1 is the distinctness modifier, the only value Ecto's
   #                                      `count/2` accepts (it pattern-matches the literal atom),
   #                                      so any swap is an unsupported-expression raise, never a
@@ -813,6 +820,7 @@ defmodule Mutare.Ecto.Fragment do
   defp structural_position?({:ago, 2, 1}), do: true
   defp structural_position?({:type, 2, 1}), do: true
   defp structural_position?({:field, 2, 1}), do: true
+  defp structural_position?({:select_take, 2, 1}), do: true
   defp structural_position?({:count, 2, 1}), do: true
   defp structural_position?({:as, 1, 0}), do: true
   defp structural_position?({:parent_as, 1, 0}), do: true

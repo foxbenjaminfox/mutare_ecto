@@ -187,6 +187,25 @@ defmodule Mutare.Ecto.DynamicTest do
   end
 
   describe "what stays raw" do
+    test "pinned field lists inside a dynamic projection keep their column names" do
+      opts = [mutators: [:atom, :list, {Mutare.Ecto, families: :all}]]
+
+      for take <- [:map, :struct] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q do
+            projection = dynamic([p], %{post: #{take}(p, ^[:id]), tag: ^:data})
+            from p in MyApp.Post, select: ^projection
+          end
+        end
+        """
+
+        assert [{:atom, ":data", ":mutare"}] == diffs(src, opts)
+        assert_builds(src, & &1.q(), opts)
+      end
+    end
+
     test "a top-level pin body is left to core upstream (ordinary Elixir, not SQL)" do
       src = """
       defmodule M do
