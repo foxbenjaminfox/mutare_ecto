@@ -18,7 +18,7 @@ defmodule Mutare.Ecto.Island.Policy do
       extends the written shorthand's key protection in `Mutare.Ecto.Host.Routing` to
       computed filters such as `^(if flag, do: [active: true], else: [])`.
     * `:structural` holds literals known to reach the result: atoms, strings and module
-      aliases; list and tuple elements; a block's final expression; either operand of `||`;
+      aliases, list and tuple elements, a block's final expression, short-circuit results,
       and result branches of `if`, `unless`, `case` and `cond`. Conditions, patterns and
       arbitrary call arguments are not known results and remain mutable.
 
@@ -45,13 +45,20 @@ defmodule Mutare.Ecto.Island.Policy do
   defp held(:condition, interior), do: keyword_keys(interior)
   defp held(:structural, interior), do: interior |> result_literals() |> MapSet.new()
 
-  # The keyword-list keys anywhere in `ast`.
+  # A filter may mix keyword syntax and explicit pairs, as in `[{:id, 1}, active: true]`.
+  # Sourceror marks only the latter key as a keyword label.
   defp keyword_keys(ast) do
     {_ast, keys} =
-      Macro.prewalk(ast, [], fn node, acc ->
-        if Mutare.AST.keyword_label?(node),
-          do: {node, [Mutare.AST.key_atom(node) | acc]},
-          else: {node, acc}
+      Macro.prewalk(ast, [], fn
+        list, acc when is_list(list) ->
+          keys = for item <- list, {key, _value} <- [AST.keyed_pair(item)], do: key
+
+          {list, keys ++ acc}
+
+        node, acc ->
+          if Mutare.AST.keyword_label?(node),
+            do: {node, [Mutare.AST.key_atom(node) | acc]},
+            else: {node, acc}
       end)
 
     MapSet.new(keys)
@@ -80,7 +87,7 @@ defmodule Mutare.Ecto.Island.Policy do
   defp result_literals({:{}, _meta, elements}), do: Enum.flat_map(elements, &result_literals/1)
   defp result_literals({left, right}), do: result_literals(left) ++ result_literals(right)
 
-  defp result_literals({:||, _meta, [left, right]}),
+  defp result_literals({op, _meta, [left, right]}) when op in [:||, :&&, :and, :or],
     do: result_literals(left) ++ result_literals(right)
 
   defp result_literals({branching, _meta, [_ | _] = args})

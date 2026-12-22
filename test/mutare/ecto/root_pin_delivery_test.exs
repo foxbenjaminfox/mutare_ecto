@@ -61,7 +61,8 @@ defmodule Mutare.Ecto.RootPinDeliveryTest do
       import Ecto.Query
 
       def run(q, f) do
-        _ = {q, f}
+        _ = q
+        _ = f
         #{body}
       end
     end
@@ -123,6 +124,14 @@ defmodule Mutare.Ecto.RootPinDeliveryTest do
 
     assert baseline =~ "where: c0.views == ^5"
     assert mutant =~ "where: c0.views == ^6"
+  end
+
+  test "mixed tuple and keyword filters protect both keys without freezing the values" do
+    source = module_source("where(q, ^[{:views, 5}, published: true])")
+    opts = [mutators: [:atom, :tuple, :list, :integer, Mutare.Ecto]]
+    sites = assert_builds(source, & &1.run(MyApp.Post, true), opts)
+    refute Enum.any?(sites, &(&1.mutator in [:atom, :tuple, :list]))
+    assert Enum.any?(sites, &(&1.original_code == "5" and &1.mutated_code == "6"))
   end
 
   test "the weave is pin-only while the report identifies the changed interior" do
