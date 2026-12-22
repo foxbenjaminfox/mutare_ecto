@@ -21,6 +21,15 @@ defmodule Mutare.Ecto.ExoticQueryTest do
 
   defp mutated(diffs), do: Enum.map(diffs, fn {_original, mutated} -> mutated end)
 
+  defp query(clauses) do
+    """
+    defmodule Q do
+      import Ecto.Query
+      def q, do: from(p in MyApp.Post, #{clauses})
+    end
+    """
+  end
+
   # A stage drop is diffed over the pipe up to the stage and collapses to the pipe upstream of
   # it: the stage's text is in the original and gone from the replacement.
   defp stage_dropped?(diffs, stage),
@@ -1089,6 +1098,107 @@ defmodule Mutare.Ecto.ExoticQueryTest do
   end
 
   describe "with_ties" do
+    test "an unset or default tie mode has no independent drop" do
+      for mode <- ["nil", "false"] do
+        src = query("order_by: p.id, limit: 5, with_ties: #{mode}")
+        opts = [mutators: [{Mutare.Ecto, families: [:clause_drop]}]]
+        assert assert_builds(src, & &1.q(), opts) == []
+      end
+    end
+
+    test "a limit takes every attached option, including an unset tie mode" do
+      src = query("order_by: p.id, limit: 5, with_ties: nil, with_ties: true")
+      sites = assert_builds(src, & &1.q(), @all)
+      drops = for %{original_code: value, mutated_code: ""} <- sites, do: value
+      assert Enum.sort(drops) == ["5", "true"]
+    end
+
+    test "a later limit replaces the earlier limit's tie mode" do
+      src = query("order_by: p.id, limit: 5, with_ties: true, limit: 2")
+      opts = [mutators: [{Mutare.Ecto, families: [:clause_drop]}]]
+      assert assert_builds(src, & &1.q(), opts) == []
+    end
+
+    test "a stage that turns ties off over a limit written without them has no drop" do
+      opts = [mutators: [{Mutare.Ecto, families: [:clause_drop]}]]
+
+      for pipeline <- [
+            "MyApp.Post |> order_by(:id) |> limit(5) |> with_ties(false)",
+            "with_ties(limit(order_by(MyApp.Post, :id), 5), false)",
+            "MyApp.Post |> order_by(:id) |> limit(5) |> where([p], p.id > 1) |> with_ties(false)",
+            "MyApp.Post |> limit(9) |> with_ties(true) |> limit(5) |> with_ties(false)",
+            "from(p in MyApp.Post, order_by: p.id, limit: 5) |> with_ties(false)",
+            "from(p in MyApp.Post, order_by: p.id, limit: 5, with_ties: false) |> with_ties(false)",
+            "limit(MyApp.Post, 5) |> from(order_by: :id) |> with_ties(false)"
+          ] do
+        src = "defmodule Q do\n  import Ecto.Query\n  def q, do: #{pipeline}\nend"
+        refute stage_dropped?(ecto_diffs(src, opts), "with_ties(false)"), pipeline
+        assert_builds(src, & &1.q(), opts)
+      end
+    end
+
+    test "a tie mode written with a binding declaration is read like one without" do
+      opts = [mutators: [{Mutare.Ecto, families: [:clause_drop]}]]
+
+      dropped? = fn pipeline, stage ->
+        src = "defmodule Q do\n  import Ecto.Query\n  def q(flag), do: #{pipeline}\nend"
+        assert_builds(src, & &1.q(true), opts)
+        stage_dropped?(ecto_diffs(src, opts), stage)
+      end
+
+      # Ties are on beneath the stage, so turning them off is no restatement.
+      for mode <- ["[], true", "[p], true", "[], ^flag"] do
+        pipeline = "MyApp.Post |> limit(5) |> with_ties(#{mode}) |> with_ties(false)"
+        assert dropped?.(pipeline, "with_ties(false)"), pipeline
+      end
+
+      assert dropped?.(
+               "with_ties(Ecto.Query.with_ties(limit(MyApp.Post, 5), [], true), [], false)",
+               "[], false)"
+             )
+
+      # Ties are off beneath it, whichever arity says so or restates it.
+      for {pipeline, stage} <- [
+            {"MyApp.Post |> limit(5) |> with_ties([], false)", "with_ties([], false)"},
+            {"MyApp.Post |> limit(5) |> with_ties([p], false)", "with_ties([p], false)"},
+            {"MyApp.Post |> limit(5) |> with_ties([], false) |> with_ties(false)",
+             "with_ties(false)"},
+            {"MyApp.Post |> limit(9) |> with_ties(true) |> with_ties([], false) |> with_ties(false)",
+             "with_ties(false)"}
+          ] do
+        refute dropped?.(pipeline, stage), pipeline
+      end
+    end
+
+    test "a stage that may be turning ties off keeps its drop" do
+      opts = [mutators: [{Mutare.Ecto, families: [:clause_drop]}]]
+
+      # Ties are on beneath it, or what is beneath it is not written here.
+      for {pipeline, stage} <- [
+            {"MyApp.Post |> limit(5) |> with_ties(true) |> with_ties(false)", "with_ties(false)"},
+            {"MyApp.Post |> limit(5) |> with_ties(^flag) |> with_ties(false)",
+             "with_ties(false)"},
+            {"from(p in MyApp.Post, limit: 5, with_ties: true) |> with_ties(false)",
+             "with_ties(false)"},
+            {"from(p in MyApp.Post, limit: 5, with_ties: ^flag) |> with_ties(false)",
+             "with_ties(false)"},
+            {"q |> with_ties(false)", "with_ties(false)"},
+            {"q |> where([p], p.id > 1) |> with_ties(false)", "with_ties(false)"},
+            {"from(p in q, order_by: p.id) |> with_ties(false)", "with_ties(false)"},
+            # A binding declaration's query is handed over unresolved.
+            {"from(p in limit(MyApp.Post, 5), order_by: p.id) |> with_ties(false)",
+             "with_ties(false)"},
+            {"MyApp.Post |> limit(5) |> exclude(:order_by) |> with_ties(false)",
+             "with_ties(false)"},
+            {"MyApp.Post |> limit(5) |> with_ties(flag)", "with_ties(flag)"},
+            # A later stage replaces this one's mode, which the stage itself cannot see.
+            {"MyApp.Post |> limit(5) |> with_ties(true) |> limit(2)", "with_ties(true)"}
+          ] do
+        src = "defmodule Q do\n  import Ecto.Query\n  def q(q, flag), do: #{pipeline}\nend"
+        assert stage_dropped?(ecto_diffs(src, opts), stage), pipeline
+      end
+    end
+
     test "dropping a limit takes its with_ties along (the pair is one syntactic unit)" do
       src = """
       defmodule Q do

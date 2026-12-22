@@ -861,7 +861,10 @@ element dedupe above: a mutation that provably leaves the built query unchanged 
 Only the `from` keyword form is in view — a bound repeated across a pipe
 (`q |> limit(5) |> limit(10)`) or across functions composes at runtime, where no single node sees
 both occurrences, so those stay mutated (suppressing the pipe form would need a sibling-aware
-seam in core).
+seam in core). A stage does see what is written beneath it, its own first argument, and that
+settles one case: a `with_ties(false)` over a limit whose written stages give it no ties
+restates the mode, and `Mutare.Ecto.ClauseDrop` offers no drop for it. A tie mode that a
+later `limit` stage replaces is the pipe case again, and keeps its drop.
 
 
 ### Bindings: an unnamed join still holds its slot

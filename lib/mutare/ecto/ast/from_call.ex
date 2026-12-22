@@ -80,11 +80,16 @@ defmodule Mutare.Ecto.AST.FromCall do
   Whether the clause at `index` **reaches the built query**. Ecto applies a `from`'s keyword pairs
   in written order, and a *last-wins* key (`Mutare.Ecto.Surface.last_wins?/1` —
   `limit`/`offset`/`lock`) replaces its predecessor where every other key accumulates: of
-  `limit: 5, limit: 10` only the `10` is ever in the query. So every clause is effective except
-  a last-wins key's non-final occurrence. A mutation of an ineffective clause — its drop, its
-  bound bump — leaves the built query unchanged, an equivalent mutant by construction, so the
-  whole-`from` producers (`Mutare.Ecto.Query`) and the host (`Mutare.Ecto.Host`) skip it; the
-  final occurrence keeps every mutant, and its drop is live (it uncovers the previous one).
+  `limit: 5, limit: 10` only the `10` is ever in the query. A `with_ties:` qualifies the `limit:`
+  it follows, and changes the query only where it may enable ties (`enables_ties?/1`) on a limit
+  that no later `limit:` replaces. No later `with_ties:` overrides it either: each limit takes
+  at most one mode, because Ecto's `from` passes over a `nil` and rejects any `with_ties:`
+  written after a mode it has taken. So every clause is effective except a last-wins key's
+  non-final occurrence and a `with_ties:` that changes nothing. A mutation of an ineffective
+  clause — its drop, its bound bump — leaves the built query unchanged, an equivalent mutant by
+  construction, so the whole-`from` producers (`Mutare.Ecto.Query`) and the host
+  (`Mutare.Ecto.Host`) skip it; the final occurrence keeps every mutant, and its drop is live
+  (it uncovers the previous one).
 
   Only the `from` keyword form is in view: a bound repeated across a pipe
   (`q |> limit(5) |> limit(10)`) or across functions composes at runtime, where no single node
@@ -92,8 +97,42 @@ defmodule Mutare.Ecto.AST.FromCall do
   """
   @spec effective_clause?(t(), non_neg_integer()) :: boolean()
   def effective_clause?(%__MODULE__{clauses: %KeywordList{entries: entries} = clauses}, index) do
-    %KeywordList.Entry{key: key} = Enum.at(entries, index)
-    not Surface.last_wins?(key) or KeywordList.last_of_key?(clauses, index)
+    case Enum.drop(entries, index) do
+      [%KeywordList.Entry{key: :with_ties, value: mode} | rest] ->
+        enables_ties?(mode) and not Enum.any?(rest, &(&1.key == :limit))
+
+      [%KeywordList.Entry{key: key} | _] ->
+        not Surface.last_wins?(key) or KeywordList.last_of_key?(clauses, index)
+    end
+  end
+
+  @doc """
+  Whether a written tie mode may enable ties: anything but the literal `nil` or `false`, which
+  leave a limit as `limit` itself builds it. The one reading of a mode, for the `with_ties:`
+  key here and the `with_ties/2` stage (`Mutare.Ecto.ClauseDrop`).
+  """
+  @spec enables_ties?(Macro.t()) :: boolean()
+  def enables_ties?(mode), do: Mutare.AST.unwrap_literal(mode) not in [nil, false]
+
+  @doc """
+  The tie mode the `from` leaves on its limit, as far as its clauses say: `:off` where its last
+  `limit:` has no effective `with_ties:` (`effective_clause?/2`), `:may_tie` where it has one,
+  and `:inherited` where the `from` writes no `limit:` and so keeps its source's.
+  """
+  @spec tie_mode(t()) :: :off | :may_tie | :inherited
+  def tie_mode(%__MODULE__{clauses: %KeywordList{entries: entries}} = from) do
+    keyed = Enum.with_index(entries)
+
+    cond do
+      not Enum.any?(entries, &(&1.key == :limit)) ->
+        :inherited
+
+      Enum.any?(keyed, fn {e, i} -> e.key == :with_ties and effective_clause?(from, i) end) ->
+        :may_tie
+
+      true ->
+        :off
+    end
   end
 
   @doc "Replace the source, keeping its clauses."

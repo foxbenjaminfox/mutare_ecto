@@ -229,10 +229,9 @@ defmodule Mutare.Ecto.Query do
   # rather than yield a live one. The pair is one syntactic unit (the tie mode qualifies the
   # limit), so removing the limit removes its tie mode as the same single mutant.
   defp dropped_indices(%KeywordList{entries: entries}, %Entry{key: :limit}, index) do
-    case Enum.at(entries, index + 1) do
-      %Entry{key: :with_ties} -> [index, index + 1]
-      _other -> [index]
-    end
+    # Ecto keeps collecting options while the preceding value is nil.
+    ties = entries |> Enum.drop(index + 1) |> Enum.take_while(&(&1.key == :with_ties))
+    Enum.to_list(index..(index + length(ties)))
   end
 
   defp dropped_indices(_clauses, _entry, index), do: [index]

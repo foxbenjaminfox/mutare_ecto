@@ -57,9 +57,25 @@ defmodule Mutare.Ecto.ClauseDrop do
   drop"); a `from` join drop would first have to prove the binding unreferenced, and none is
   offered. Telling the two kinds apart *here* needs the rest of the pipeline in view (NOTES
   "Stage drops: a dependency break is not told from a weakened query").
+
+  ## A stage that restates what is beneath it
+
+  What a stage does have in view is everything written *beneath* it: its own first argument.
+  So one drop is withheld as equivalent: a `with_ties(false)` over a query whose
+  written stages show its limit to carry no ties already — a `limit` builds one without, a
+  `with_ties` sets the mode it is given (with a binding declaration or without one), a
+  `from` says by its `limit:` and `with_ties:` clauses, and every other stage passes it on.
+  Over anything unread (a variable, a helper call, the query inside a `from`'s binding
+  declaration) the stage may be turning ties *off*, and its drop stays.
+
+  The mirror image is out of view. A tie mode that a **later** `limit` replaces
+  (`q |> with_ties(true) |> limit(2)`) is dropped although the built query is the same, like
+  the first of two `limit` stages: nothing in the stage shows what follows it.
   """
 
+  alias Mutare.Calls
   alias Mutare.Ecto.{Context, StageDrop, Surface}
+  alias Mutare.Ecto.AST.FromCall
 
   @behaviour Mutare.Ecto.SubMutator
 
@@ -68,6 +84,64 @@ defmodule Mutare.Ecto.ClauseDrop do
   """
   @spec mutations(Macro.t(), Context.t()) :: [Mutare.Ecto.Tag.t()]
   @impl Mutare.Ecto.SubMutator
-  def mutations(node, %Context{}),
-    do: StageDrop.mutations(node, Ecto.Query, &Surface.stage_drop_family/1)
+  def mutations(node, %Context{}) do
+    if restates_tie_mode?(node),
+      do: [],
+      else: StageDrop.mutations(node, Ecto.Query, &Surface.stage_drop_family/1)
+  end
+
+  # `with_ties(q, false)` sets what `q`'s limit already has when the stages written beneath it
+  # show the limit to carry no ties. A stage has those in view: they are its own first argument.
+  defp restates_tie_mode?(node) do
+    case Calls.resolved_call_to(node, Ecto.Query) do
+      {:ok, :with_ties, [query | _] = args, _rebuild} ->
+        turns_ties_off?(args) and ties_off?(query)
+
+      _other ->
+        false
+    end
+  end
+
+  # Whether a `with_ties(query, binding \\ [], mode)` call leaves its limit without ties. The
+  # mode is the last argument at either arity; a call at any other arity is not Ecto's, and
+  # says nothing.
+  defp turns_ties_off?([_query, mode]), do: not FromCall.enables_ties?(mode)
+  defp turns_ties_off?([_query, _binding, mode]), do: not FromCall.enables_ties?(mode)
+  defp turns_ties_off?(_args), do: false
+
+  # Whether the written query leaves its limit without ties: a `limit` builds it so, a
+  # `with_ties` sets it, a `from` says by its clauses (`FromCall.tie_mode/1`), and every other
+  # stage keeps what it was given. Anything else proves nothing: a variable, a helper, a
+  # schema, and a `from`'s binding declaration (`p in limit(q, 5)`), which core hands over
+  # unresolved, so its calls cannot be told from a same-named function.
+  defp ties_off?(query) do
+    case Calls.resolved_call_to(query, Ecto.Query) do
+      {:ok, :limit, _args, _rebuild} ->
+        true
+
+      # Every `with_ties` stops here, whatever its arity: it sets the mode, so it must never
+      # reach the stages below that pass one on.
+      {:ok, :with_ties, args, _rebuild} ->
+        turns_ties_off?(args)
+
+      {:ok, :from, _args, _rebuild} ->
+        from_ties_off?(FromCall.parse(query))
+
+      {:ok, stage, [upstream | _], _rebuild} ->
+        Surface.macro_kind(stage) in [:condition, :join, :clause] and ties_off?(upstream)
+
+      _other ->
+        false
+    end
+  end
+
+  defp from_ties_off?(%FromCall{source: source} = from) do
+    case FromCall.tie_mode(from) do
+      :off -> true
+      :may_tie -> false
+      :inherited -> ties_off?(source)
+    end
+  end
+
+  defp from_ties_off?(nil), do: false
 end

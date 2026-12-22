@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Ordering flips cover a standalone `{direction, expression}` pair.
+- Ordering flips cover a standalone `{direction, expression}` pair. Dropping a limit removes
+  every attached `with_ties` option. In a `from`, overridden or inactive tie modes no longer
+  produce drops. A `with_ties(false)` stage produces none where the stages written beneath
+  it show the limit to carry no ties; a tie mode that a later `limit` stage replaces is
+  still dropped.
 - Binding reorders target the declaration even when a projection resembles a binding list.
   Joins that reuse a binding name keep their original scope.
 - Repo mutations respect the first `on_conflict` option. Generated
