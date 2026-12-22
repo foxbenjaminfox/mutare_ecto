@@ -390,6 +390,9 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
     # A nonzero limit uncovering a nonzero limit, or no limit at all, is equivalent.
     assert drops.(~s|from r in "audit_rows", limit: 3, limit: 5, select: r.id|) == []
     assert drops.(~s|from r in "audit_rows", limit: 5, select: r.id|) == []
+
+    # A schema module written as an atom brings no limit either.
+    assert drops.(~s|from r in :"Elixir.MyApp.Post", limit: 5, select: r.id|) == []
   end
 
   test "a keyword-filter value in an inline subquery fills a comparison operand" do
@@ -996,8 +999,63 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
       end
     end
 
-    test "keeps its written value at baseline" do
-      source = label_source(~s|from l in L, where: [plain: "UP", folded: "UP"]|)
+    test "keeps its written value at baseline across composed queries" do
+      for query <- [
+            ~s|from l in L, where: [plain: "UP", folded: "UP"]|,
+            ~s|where(order_by(L, :plain), plain: "UP", folded: "UP")|,
+            ~s|where(Ecto.Query.order_by(L, :plain), plain: "UP", folded: "UP")|,
+            ~s{L |> order_by(:plain) |> limit(2) |> where(plain: "UP", folded: "UP")},
+            ~s|where(from(l in L, order_by: l.plain), plain: "UP", folded: "UP")|
+          ] do
+        assert_planned_values(label_source(query))
+      end
+    end
+
+    test "keeps its written value at baseline through Ecto.Query functions that keep the source" do
+      for query <- [
+            ~s{L |> exclude(:order_by) |> where(plain: "UP", folded: "UP")},
+            ~s|where(exclude(L, :order_by), plain: "UP", folded: "UP")|,
+            ~s|where(Ecto.Query.exclude(L, :order_by), plain: "UP", folded: "UP")|,
+            ~s|where(first(L), plain: "UP", folded: "UP")|,
+            ~s|where(first(L, :plain), plain: "UP", folded: "UP")|,
+            ~s{L |> last() |> where(plain: "UP", folded: "UP")},
+            ~s|where(last(L, :plain), plain: "UP", folded: "UP")|,
+            ~s|where(reverse_order(order_by(L, :plain)), plain: "UP", folded: "UP")|,
+            ~s|where(put_query_prefix(L, "main"), plain: "UP", folded: "UP")|,
+            ~s|from(l in exclude(L, :where), where: [plain: "UP", folded: "UP"])|,
+            ~s|where(subquery(L), plain: "UP", folded: "UP")|,
+            ~s{L |> subquery() |> where(plain: "UP", folded: "UP")},
+            ~s|where(subquery(:"Elixir.MyApp.Label", prefix: "main"), plain: "UP", folded: "UP")|
+          ] do
+        assert_planned_values(label_source(query))
+      end
+    end
+
+    test "is still mutated beneath a call that may change the source's columns" do
+      # A subquery's columns are its query's selection, and `with_named_binding/3` builds
+      # whatever its function does. A module attribute is not read either.
+      for query <- [
+            ~s|where(subquery(select(L, [l], %{folded: l.plain})), folded: "UP")|,
+            ~s|where(subquery(order_by(L, :plain)), folded: "UP")|,
+            ~s|where(with_named_binding(L, :l, fn q, as -> from(q, as: ^as) end), folded: "UP")|,
+            ~s|where(@label, folded: "UP")|,
+            ~s|where(exclude(L), folded: "UP")|,
+            ~s|where(Other.exclude(L, :order_by), folded: "UP")|
+          ] do
+        source = """
+        defmodule LabelQuery do
+          import Ecto.Query
+          alias MyApp.Label, as: L
+          @label L
+          def q, do: #{query}
+        end
+        """
+
+        assert Enum.any?(diffs(source, string_only()), &(elem(&1, 1) == ~s|"UP"|)), query
+      end
+    end
+
+    defp assert_planned_values(source) do
       {[module], _sites} = Mutare.Test.compile_metamutant(source, mutators(string_only()))
       baseline = Mutare.Test.with_active_mutant(0, fn -> module.q() end)
       native = compile_native(source).q()

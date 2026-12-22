@@ -1711,7 +1711,7 @@ defmodule Mutare.Ecto.HostTest do
       # A schema alias, a table-name string, or a `{"table", Schema}` pair names a table rather
       # than computing a query: none of core's `:alias`/`:string`/`:tuple` families reach it,
       # while the condition beside it is still hosted.
-      for source <- ["Post", ~S|"posts"|, ~S|{"posts", Post}|],
+      for source <- ["Post", ~S|:"Elixir.MyApp.Post"|, ~S|"posts"|, ~S|{"posts", Post}|],
           piped? <- [false, true] do
         src = """
         defmodule Posts do
@@ -1721,7 +1721,11 @@ defmodule Mutare.Ecto.HostTest do
         """
 
         diffs = diffs(src, mutators: @with_core)
-        refute Enum.any?(diffs, fn {family, _, _} -> family in [:alias, :string, :tuple] end)
+
+        refute Enum.any?(diffs, fn {family, _, _} ->
+                 family in [:alias, :atom, :string, :tuple]
+               end)
+
         assert {:ecto, "p.views > 1", "p.views >= 1"} in diffs
         assert_compiles(src, mutators: @with_core)
       end

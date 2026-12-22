@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keyword filters follow the schema through piped and nested query stages, so instrumentation
+  no longer sends a custom column's literal through an extra cast. The schema is also followed
+  through `exclude/2`, `first`, `last`, `reverse_order/1` and `put_query_prefix/2`, and through
+  a `subquery` of a schema written by name. A source held in a variable or a module attribute,
+  returned by a helper, or passed through `with_named_binding/3` is still not read. Schema
+  names written as atoms stay intact.
 - Ordering flips cover a standalone `{direction, expression}` pair. Dropping a limit removes
   every attached `with_ties` option. In a `from`, overridden or inactive tie modes no longer
   produce drops. A `with_ties(false)` stage produces none where the stages written beneath

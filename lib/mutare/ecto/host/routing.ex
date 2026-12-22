@@ -8,7 +8,7 @@ defmodule Mutare.Ecto.Host.Routing do
   A query source is the normalized call's first argument (`Mutare.Ecto.AST.QueryCall`). Its
   shape determines its treatment, for both `from` and composable `where`/`join`/`limit` stages:
 
-    * A schema alias, table-name string (including interpolation), or `{"table", Schema}` pair
+    * A schema alias or atom, table-name string (including interpolation), or `{"table", Schema}` pair
       stays `:raw`. Replacing a table/schema name makes a broken query.
     * An `in` binding declaration stays `:raw`. It is syntax the macro consumes, not an Elixir
       expression. This also withholds mutations inside its queryable (`p in build(n + 1)`);
@@ -192,6 +192,7 @@ defmodule Mutare.Ecto.Host.Routing do
   defp structural_queryable?(node) do
     case Mutare.AST.unwrap_literal(node) do
       {:__aliases__, _meta, _segments} -> true
+      module when is_atom(module) and module not in [nil, true, false] -> true
       {_table, _schema} -> true
       value -> is_binary(value) or Mutare.AST.string_binary?(value)
     end
@@ -321,9 +322,10 @@ defmodule Mutare.Ecto.Host.Routing do
   # baseline would bind another value than the one written. So a pair whose column's type is
   # known not to be one of the primitive types below stays raw, and its value unmutated. For
   # those types, `cast/1` leaves every literal `dump/1` accepts unchanged; `:binary_id` is not
-  # among them (`Ecto.UUID.cast/1` downcases). A column whose type cannot be read (an opaque
-  # source: a variable, a composed query, an `assoc/2` join) is still interpolated, a known
-  # limitation.
+  # among them (`Ecto.UUID.cast/1` downcases). A column whose type cannot be read is still
+  # interpolated, a known limitation. `source_types/2` says which sources are read; the rest
+  # are a variable, a module attribute, a helper call, `with_named_binding/3`, a subquery over
+  # anything but a named schema, and an `assoc/2` join.
   @literal_types [:any, :id, :integer, :float, :boolean, :string, :binary, :decimal]
 
   defp pair_treatment(key, value, types) do
@@ -348,23 +350,69 @@ defmodule Mutare.Ecto.Host.Routing do
       {_table, schema} ->
         source_types(schema, resolve)
 
-      {:__aliases__, _meta, _segments} = name ->
-        schema_types(resolve.(name))
-
-      {:__MODULE__, _meta, context} = name when is_atom(context) ->
-        schema_types(resolve.(name))
-
       table when is_binary(table) ->
         :schemaless
 
-      # A module written as an atom (`:"Elixir.MyApp.Post"`) names itself.
-      module when is_atom(module) and module not in [nil, true, false] ->
-        schema_types({:ok, module})
+      {:|>, _, [source, {head, _, args}]} when is_list(args) ->
+        threaded_types(head, [source | args], resolve)
 
-      _computed ->
-        :unknown
+      {head, _, [_source | _] = args} = node ->
+        with nil <- named_schema(node, resolve), do: threaded_types(head, args, resolve)
+
+      node ->
+        named_schema(node, resolve) || :unknown
     end
   end
+
+  # A schema named where it is used: an alias or `__MODULE__` (read through the call site),
+  # or a module written as an atom (`:"Elixir.MyApp.Post"`), which names itself.
+  defp named_schema({:__aliases__, _meta, _segments} = name, resolve),
+    do: schema_types(resolve.(name))
+
+  defp named_schema({:__MODULE__, _meta, context} = name, resolve) when is_atom(context),
+    do: schema_types(resolve.(name))
+
+  defp named_schema(module, _resolve) when is_atom(module) and module not in [nil, true, false],
+    do: schema_types({:ok, module})
+
+  defp named_schema(_node, _resolve), do: nil
+
+  # A call that keeps its first argument's source keeps that source's schema: a query stage,
+  # or one of the `Ecto.Query` functions that only strip or reorder what a query already has.
+  # `subquery` keeps it only over a schema named in place: a subquery's columns are its
+  # query's selection, which a `select` anywhere beneath it changes. `with_named_binding/3`
+  # is not followed, since its function argument may build any query.
+  #
+  # Nested calls have no resolution metadata yet. For an unqualified call, matching the Ecto
+  # name conservatively withholds a pin on a custom column. A qualified call must name
+  # Ecto.Query.
+  @source_keeping_functions [
+    exclude: 2,
+    first: 1,
+    first: 2,
+    last: 1,
+    last: 2,
+    reverse_order: 1,
+    put_query_prefix: 2
+  ]
+
+  defp threaded_types({:., _, [module, name]}, args, resolve) when is_atom(name) do
+    if resolve.(module) == {:ok, Ecto.Query},
+      do: threaded_types(name, args, resolve),
+      else: :unknown
+  end
+
+  defp threaded_types(:subquery, [source | options], resolve) when length(options) <= 1,
+    do: named_schema(Mutare.AST.unwrap_literal(source), resolve) || :unknown
+
+  defp threaded_types(name, [source | _] = args, resolve) when is_atom(name) do
+    if Surface.macro_kind(name) in [:from, :condition, :join, :clause] or
+         {name, length(args)} in @source_keeping_functions,
+       do: source_types(source, resolve),
+       else: :unknown
+  end
+
+  defp threaded_types(_head, _args, _resolve), do: :unknown
 
   defp schema_types({:ok, module}) do
     if Code.ensure_loaded?(module) and function_exported?(module, :__schema__, 2),

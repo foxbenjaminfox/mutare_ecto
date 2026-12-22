@@ -1122,10 +1122,11 @@ defmodule Mutare.Ecto.Subquery do
     found?
   end
 
-  # Whether the source brings no query clauses of its own: a table name, a schema module, both
-  # as a tuple, or a `subquery/1` (whose clauses stay inside it). Any other source (a variable,
-  # a function call, a nested `from`) is a query whose limit, offset, distinct and combinations
-  # the outer clauses extend or override and this traversal cannot see.
+  # Whether the source brings no query clauses of its own: a table name, a schema module (an
+  # alias, `__MODULE__`, or the module written as an atom), both as a tuple, or a `subquery/1`
+  # (whose clauses stay inside it). Any other source (a variable, a function call, a nested
+  # `from`) is a query whose limit, offset, distinct and combinations the outer clauses extend
+  # or override and this traversal cannot see.
   defp plain_source?(%FromCall{source: source}) do
     case source do
       {:in, _meta, [_binding, queryable]} -> plain_queryable?(queryable)
@@ -1137,6 +1138,9 @@ defmodule Mutare.Ecto.Subquery do
   defp plain_queryable?(table) when is_binary(table), do: true
   defp plain_queryable?({:__aliases__, _meta, _segments}), do: true
   defp plain_queryable?({:__MODULE__, _meta, context}) when is_atom(context), do: true
+
+  defp plain_queryable?(module) when is_atom(module) and module not in [nil, true, false],
+    do: true
 
   defp plain_queryable?({table, schema}),
     do: plain_queryable?(table) and plain_queryable?(schema)
