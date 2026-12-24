@@ -37,6 +37,9 @@ defmodule Mutare.Ecto.MixProject do
       version: @version,
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
+      # The probe's corpora are data its runner evaluates, not test files (Elixir 1.19+ warns
+      # about any other file under `test/` that the loader neither loads nor ignores).
+      test_ignore_filters: [&String.starts_with?(&1, "test/probe/corpus/")],
       start_permanent: Mix.env() == :prod,
       description: "Mutare mutators for Ecto",
       package: package(),

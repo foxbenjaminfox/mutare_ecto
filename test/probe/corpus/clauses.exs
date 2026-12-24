@@ -1,3 +1,7 @@
+# Clause by clause, in both spellings: window functions and definitions, tuple and list
+# membership, engine-specific constructs (`ilike`, `all`/`any`, lateral joins, locks, the set
+# operations — several run on Postgres only), fragments, projections, grouping, ordering,
+# limits, subquery sources and operands, named and positional bindings, and the pipe stages.
 [
   "from u in User, order_by: u.id, select: {u.id, ntile(2) |> over(order_by: u.id)}",
   "from u in User, order_by: u.id, select: {u.id, ntile(^2) |> over(order_by: u.id)}",
@@ -10,7 +14,7 @@
   ~S|from u in User, order_by: u.id, select: {u.id, over(sum(u.score), partition_by: u.role, order_by: u.id, frame: fragment("ROWS BETWEEN ? PRECEDING AND CURRENT ROW", 1))}|,
   "from u in User, order_by: u.id, select: {u.id, over(count(), partition_by: u.role), over(count(u.id), partition_by: [u.role, u.active]), over(avg(u.score))}",
   "from u in User, order_by: u.id, select: {u.id, over(filter(count(u.id), u.age > 18), partition_by: u.role)}",
-  "from u in User, order_by: u.id, select: {u.id, over(max(u.score) - min(u.score), partition_by: u.role)}",
+  "from u in User, order_by: u.id, select: {u.id, over(max(u.score), partition_by: u.role) - over(min(u.score), partition_by: u.role)}",
   "from u in User, where: {u.id, u.age} in [{1, 18}, {2, 30}], select: u.id",
   "from u in User, where: {u.id, u.age} == {1, 18}, select: u.id",
   "from u in User, where: {u.id, u.age} > {1, 18}, select: u.id",
@@ -44,7 +48,7 @@
   "from u in User, select: struct(u, [:id, :name]), where: u.age > 18",
   "from u in User, join: p in assoc(u, :posts), select: {map(u, [:id]), struct(p, [:id, :views])}",
   "from u in User, join: p in assoc(u, :posts), preload: [posts: p], where: p.views > 10",
-  "from u in User, select: %{id: u.id, \"k\" => u.age, 1 => u.score}",
+  "from u in User, select: %{\"k\" => u.age, 1 => u.score, id: u.id}",
   "from u in User, select: {u.id, {u.age, [u.score, 1]}, %{a: 1, b: \"x\", c: nil, d: true}}",
   "from u in User, select: %{t: u.active and true, f: u.active or false, n: is_nil(nil)}",
   "from u in User, select: {u.id, u.age > 18 and u.active, u.age + 1 > 18, coalesce(u.score, 0) > 1}",
@@ -78,7 +82,7 @@
   ~S|from u in {"users", User}, where: u.status == :active, select: u.id|,
   ~S|from u in fragment("SELECT * FROM users WHERE age > ?", 18), where: u.age < 65, select: u.id|,
   ~S|from u in fragment("SELECT * FROM users WHERE age > ?", ^18), where: u.age < 65, select: u.id|,
-  ~S|from(u in User, select: %{id: u.id, age: u.age}) \|> subquery() \|> where([s], s.age > 18) \|> select([s], s.id)|,
+  ~S'from(u in User, select: %{id: u.id, age: u.age}) |> subquery() |> where([s], s.age > 18) |> select([s], s.id)',
   "from s in subquery(from u in User, select: %{role: u.role, n: count(u.id)}, group_by: u.role), where: s.n > 1, select: s.role",
   "from s in subquery(from u in User, where: u.age > 18, order_by: [desc: u.score], limit: 3), order_by: s.id, select: s.id",
   "from s in subquery(from u in User, where: u.age > 18, distinct: true, select: %{role: u.role}), select: s.role",
@@ -101,7 +105,7 @@
   "User |> join(:inner, [u], p in assoc(u, :posts), as: :posts) |> where([posts: p], p.views > 10) |> or_where([u, posts: p], u.age > 60 and p.published) |> select([u], u.id) |> distinct(true)",
   "User |> join(:left, [u], p in Post, on: [user_id: u.id]) |> group_by([u], u.id) |> having([u, p], count(p.id) == 0) |> select([u], u.id)",
   "User |> join(:cross, [u], p in Post) |> where([u, p], p.user_id == u.id) |> select([u, p], {u.id, p.id})",
-  "User |> join(:inner_lateral, [u], p in subquery(from p in Post, where: p.user_id == parent_as(:u).id, select: %{id: p.id}), on: true) |> select([u, p], {u.id, p.id})",
+  "from(u in User, as: :u) |> join(:inner_lateral, [u], p in subquery(from p in Post, where: p.user_id == parent_as(:u).id, select: %{id: p.id}), on: true) |> select([u, p], {u.id, p.id})",
   "User |> join(:left, [u], p in Post, on: p.user_id == u.id and p.views > ^10) |> where([_, p], not is_nil(p.id)) |> select([u, _], u.id)",
   "User |> where([u], u.age > 18) |> where([u], u.active or u.role == \"admin\") |> order_by([u], [desc: u.score, asc: u.id]) |> limit(3) |> select([u], u.id)",
   "User |> where([u], u.age > 18) |> exclude(:order_by) |> select([u], u.id) |> exclude(:select) |> select([u], u.name)",
@@ -125,6 +129,6 @@
   "User |> limit([u], 2) |> order_by(:id) |> select([u], u.id)",
   "User |> lock(\"FOR UPDATE\") |> where([u], u.age > 18) |> select([u], u.id)",
   "User |> with_cte(\"adults\", as: ^from(u in User, where: u.age > 18)) |> join(:inner, [u], a in \"adults\", on: a.id == u.id) |> where([u, a], a.score > 10) |> select([u], u.id)",
-  ~S|User \|> recursive_ctes(true) \|> with_cte("t", as: ^(from(u in User, where: u.id == 1, select: %{id: u.id}) \|> union_all(^from(u in User, join: t in "t", on: u.id == t.id + 1, select: %{id: u.id})))) \|> join(:inner, [u], t in "t", on: t.id == u.id) \|> select([u], u.id)|,
-  ~S|"users" \|> where([u], u.age > 18) \|> select([u], %{id: u.id}) \|> preload([]) \|> order_by([u], u.id)|
+  ~S'User |> recursive_ctes(true) |> with_cte("t", as: ^(from(u in User, where: u.id == 1, select: %{id: u.id}) |> union_all(^from(u in User, join: t in "t", on: u.id == t.id + 1, select: %{id: u.id})))) |> join(:inner, [u], t in "t", on: t.id == u.id) |> select([u], u.id)',
+  ~S'"users" |> where([u], u.age > 18) |> select([u], %{id: u.id}) |> preload([]) |> order_by([u], u.id)'
 ]

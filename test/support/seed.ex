@@ -44,6 +44,9 @@ defmodule MyApp.Seed do
   #                                      P1's over the `score > 10` bound (P2's sits *on* it, for
   #                                      the `>=` mutant), against a lone audit row whose score
   #                                      clears the bound for every row it is joined to.
+  #   * Typed keyword-filter values    — `labels` holds a column of each kind the pair routing
+  #     (labels)                         tells apart (`MyApp.Label`); the rows are explained at
+  #                                      `@labels`.
   #
   # The read-only dataset above serves the query families. The one **write-path** family —
   # `:on_conflict` — needs a separate, mutable `accounts` table (UNIQUE `email`), reset to a single
@@ -131,6 +134,34 @@ defmodule MyApp.Seed do
 
   @audit [%{id: 1, post_id: 2, score: 50}]
 
+  # `folded` is a `MyApp.FoldedString`, whose `cast/1` downcases what its `dump/1` keeps: a
+  # written `"Hello"` is dumped only and finds label 2, an interpolated one is cast first and
+  # finds label 1. The two rows swap the cases between `plain` and `folded`, so a delivery that
+  # pins a literal the source wrote changes which row a filter on `folded` returns at baseline.
+  @labels [
+    %{
+      id: 1,
+      plain: "Hello",
+      folded: "hello",
+      status: :active,
+      uid: "3f2b1c9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"
+    },
+    %{
+      id: 2,
+      plain: "hello",
+      folded: "Hello",
+      status: :active,
+      uid: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+    },
+    %{
+      id: 3,
+      plain: "zebra",
+      folded: "zebra",
+      status: :archived,
+      uid: "0b9a8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d"
+    }
+  ]
+
   # The baseline row the on_conflict write tests reset `accounts` to before each activation: a single
   # row on email "a@x" whose `name` the swap is observed through (`:replace_all` rewrites it to the
   # upserted value, `:nothing` leaves it "Original"). Kept off the read-only query dataset entirely.
@@ -143,6 +174,7 @@ defmodule MyApp.Seed do
     repo.insert_all(MyApp.Post, @posts)
     repo.insert_all("comments", @comments)
     repo.insert_all("audit", @audit)
+    repo.insert_all(MyApp.Label, @labels)
     :ok
   end
 
@@ -169,13 +201,15 @@ defmodule MyApp.Seed do
   end
 
   # The DDL is portable across the two supported engines (SQLite by default, Postgres under
-  # `MUTARE_TEST_DB=postgres`) with two per-adapter column-type differences that a shared string
+  # `MUTARE_TEST_DB=postgres`) with three per-adapter column-type differences that a shared string
   # can't paper over:
   #
   #   * booleans (`active`, `published`) — Postgres needs a real `BOOLEAN`; SQLite has no boolean
   #     affinity and stores 0/1 in an `INTEGER` (the adapter dumps `true`/`false` to those).
   #   * `joined_at` (`:naive_datetime`) — Postgres needs a `TIMESTAMP`; SQLite keeps the ISO8601
   #     text the adapter dumps, so `TEXT`.
+  #   * `labels.uid` (`:binary_id`) — Postgres needs a `UUID`; SQLite keeps the string form the
+  #     adapter dumps by default, so `TEXT`.
   #
   # `users`/`posts` ids are supplied explicitly by `insert_all`, so a plain `INTEGER PRIMARY KEY`
   # column serves both engines. `accounts` is the exception: `reset_accounts!/1` and the upserted
@@ -191,6 +225,7 @@ defmodule MyApp.Seed do
     Ecto.Adapters.SQL.query!(repo, "DROP TABLE IF EXISTS accounts", [])
     Ecto.Adapters.SQL.query!(repo, "DROP TABLE IF EXISTS comments", [])
     Ecto.Adapters.SQL.query!(repo, "DROP TABLE IF EXISTS audit", [])
+    Ecto.Adapters.SQL.query!(repo, "DROP TABLE IF EXISTS labels", [])
 
     Ecto.Adapters.SQL.query!(
       repo,
@@ -233,6 +268,20 @@ defmodule MyApp.Seed do
       )
     end
 
+    Ecto.Adapters.SQL.query!(
+      repo,
+      """
+      CREATE TABLE labels (
+        id INTEGER PRIMARY KEY,
+        plain TEXT,
+        folded TEXT,
+        status TEXT,
+        uid #{column_type(repo, :binary_id)}
+      )
+      """,
+      []
+    )
+
     # The write-path `accounts` table. The UNIQUE index on `email` is what makes a second insert of
     # the same email a *conflict* the `on_conflict:` option resolves — without it, `conflict_target:
     # :email` has nothing to key off and the upsert just inserts a duplicate.
@@ -262,9 +311,11 @@ defmodule MyApp.Seed do
       {Ecto.Adapters.Postgres, :boolean} -> "BOOLEAN"
       {Ecto.Adapters.Postgres, :naive_datetime} -> "TIMESTAMP"
       {Ecto.Adapters.Postgres, :serial_pk} -> "SERIAL PRIMARY KEY"
+      {Ecto.Adapters.Postgres, :binary_id} -> "UUID"
       {_sqlite, :boolean} -> "INTEGER"
       {_sqlite, :naive_datetime} -> "TEXT"
       {_sqlite, :serial_pk} -> "INTEGER PRIMARY KEY"
+      {_sqlite, :binary_id} -> "TEXT"
     end
   end
 end

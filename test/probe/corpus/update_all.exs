@@ -1,3 +1,6 @@
+# `update_all` queries: `set`/`inc` over literals, pins, expressions and fragments, repeated
+# and piped `update` clauses, and updates filtered through a join or a subquery. The probe
+# runs each in a transaction it rolls back (`Mutare.Ecto.SemanticHarness.observation/3`).
 [
   "from u in User, where: u.age > 18, update: [set: [score: 0]]",
   "from u in User, where: u.age > 18, update: [set: [score: u.score + 1, name: \"x\"], inc: [age: 1]]",
@@ -17,6 +20,5 @@
   "from u in User, join: p in Post, on: p.user_id == u.id and p.views > 10, update: [set: [score: p.views]]",
   "from u in User, where: u.id in subquery(from p in Post, where: p.views > 10, select: p.user_id), update: [set: [score: 0]]",
   "from u in User, where: u.age > 18, update: [set: [score: 0]], select: u.id",
-  "from u in User, where: u.age > 18, update: [set: [score: subquery(from p in Post, select: max(p.views))]]",
   "from u in User, update: [set: [score: 0]], where: u.score - 1 >= 99 and u.rating / 2.0 < 3.0"
 ]

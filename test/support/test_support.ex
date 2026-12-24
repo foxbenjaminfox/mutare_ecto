@@ -44,10 +44,13 @@ defmodule Mutare.Ecto.TestSupport do
   @doc "The original source with each replacement applied at its report range."
   def patched_sources(source, opts \\ []) do
     for site <- sites(source, opts), site.operation == :replace do
-      patch = %{range: site.range, change: site.mutated_code}
-      {site, Sourceror.patch_string(source, [patch])}
+      {site, patched_source(source, site)}
     end
   end
+
+  @doc "The original source with the replacement `site` records applied at its report range."
+  def patched_source(source, %{operation: :replace} = site),
+    do: Sourceror.patch_string(source, [%{range: site.range, change: site.mutated_code}])
 
   @doc """
   Assert the metamutant embedding every mutant of `source` compiles (the single-build net).

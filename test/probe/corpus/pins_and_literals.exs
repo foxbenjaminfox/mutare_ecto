@@ -1,6 +1,10 @@
+# Pins in structural roles (a field name, a window partition, an `assoc`, a type, a take list)
+# and in value positions, computed every way a pin interior is written; fragments; literals
+# of each type and the boolean shapes built from them; keyword filters, including the
+# `MyApp.Label` columns whose types decide whether a written literal may be pinned.
 [
   "from u in User, distinct: ^[:role], order_by: [:role], select: u.role",
-  "from u in User, order_by: u.id, select: {u.id, over(count(u.id), partition_by: ^[:role], order_by: ^[desc: :score])}",
+  "from u in User, windows: [w: [partition_by: ^[:role], order_by: ^[desc: :score]]], order_by: u.id, select: {u.id, over(count(u.id), :w)}",
   "from u in User, windows: [w: [partition_by: ^[:role]]], order_by: u.id, select: {u.id, over(count(u.id), :w)}",
   "from u in User, join: p in assoc(u, ^:posts), select: {u.id, p.id}",
   "from u in User, as: :u, where: as(^:u).age > 18, select: u.id",
@@ -49,7 +53,7 @@
   "from u in User, where: u.age > 18, select: {u.id, type(fragment(\"? + 1\", u.age), :integer)}",
   "from u in User, where: type(u.age, :string) == \"18\", select: u.id",
   "from u in User, where: type(u.score, :float) > 99.5, select: u.id",
-  "from u in User, where: u.rating >= 4.0 and u.rating < 5, select: u.id",
+  "from u in User, where: u.rating >= 4.0 and u.rating < 5.0, select: u.id",
   "from u in User, where: u.score == 100 or u.score == -1 or u.score == 0 or u.score == 1, select: u.id",
   "from u in User, where: u.age + u.score > 100 and u.age - u.score < 0 and u.age * u.score > 0, select: u.id",
   "from u in User, where: u.age > 18 and not (u.active and u.role == \"admin\"), select: u.id",
@@ -74,7 +78,6 @@
   "from u in User, where: u.age > 18, where: ^[active: true, role: \"admin\"], select: u.id",
   "from u in User, where: [active: ^true, role: ^\"admin\"], select: u.id",
   "from u in User, where: [age: 18], or_where: [age: 30, active: true], select: u.id",
-  "from u in User, where: [score: nil], select: u.id",
   "from u in User, where: [status: :active], select: u.id",
   "from u in User, where: [status: ^:active, rating: 4.5], select: u.id",
   "from u in User, where: [name: \"Alice\", joined_at: ^~N[2020-01-01 00:00:00]], select: u.id",
@@ -85,8 +88,7 @@
   "from p in Label, where: p.folded == \"hello\" and p.status == :active, select: p.id",
   "from p in Label, where: p.folded == ^\"Hello\" and p.status in ^[:active], select: p.id",
   "from p in Label, where: p.uid == ^\"3f2b1c9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b\", select: p.id",
-  "from p in Label, where: p.uid == \"3f2b1c9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b\", select: p.id",
-  "from p in Label, where: [uid: \"3f2b1c9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b\"], select: p.id",
+  "from p in Label, where: [uid: ^\"3f2b1c9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b\"], select: p.id",
   "from p in Label, where: p.plain > \"a\" and p.plain <= \"z\", select: p.id",
   "from p in Label, order_by: [asc: p.plain], select: p.status",
   "from p in Label, select: {p.id, p.status == :active, p.folded}"
