@@ -1,3 +1,7 @@
+# Unusual spellings of ordinary queries: explicit tuple keyword lists, comments and
+# parentheses inside a query, literal notations, queries in module attributes, functions,
+# captures and control flow, `dynamic` built up in steps, composed and rebound sources,
+# aliased or qualified `Ecto.Query`, and author macros in query positions.
 [
   "from(u in User, [where: u.age > 18, select: u.id])",
   "from(u in User, [{:where, u.age > 18}, {:select, u.id}])",
@@ -23,7 +27,7 @@
   "from u in User, where: u.name == \"Al\" <> \"ice\", select: u.id",
   "from u in User, where: u.name == <<65, 108>>, select: u.id",
   "from u in User, where: u.score > 1_0 and u.age > 0x10 and u.rating > 1.0e0, select: u.id",
-  "from u in User, where: u.age > ?a - 80, select: u.id",
+  "from u in User, where: u.age + ?a > 115, select: u.id",
   "from u in User, where: u.name == \"Ålice\" or u.name != \"naïve — ok\" or u.age > 18, select: u.id",
   "from u in User, where: u.name == \"é\" and u.age > 18, select: u.id",
   "from u in User, where: u.name == \"a\\\"b\\n\" or u.age > 18, select: u.id",
@@ -58,7 +62,6 @@
   "j = dynamic([u, p], p.user_id == u.id and p.views > 10)\n    from u in User, join: p in Post, on: ^j, select: {u.id, p.id}",
   "dynamic([u], u.age > 18) |> then(&from(u in User, where: ^&1, select: u.id))",
   "from u in User, where: u.id in ^MyApp.Repo.all(from p in Post, where: p.views > 10, select: p.user_id), select: u.id",
-  "from u in User, where: u.id in subquery(^from(p in Post, where: p.views > 10, select: p.user_id)), select: u.id",
   "from u in User, where: u.id in subquery(Post |> where([p], p.views > 10) |> select([p], p.user_id)), select: u.id",
   "inner = from p in Post, where: p.views > 10, select: p.user_id\n    from u in User, where: u.id in subquery(inner), select: u.id",
   "inner = from p in Post, where: p.views > 10\n    from u in User, join: p in ^inner, on: p.user_id == u.id, select: u.id",

@@ -22,6 +22,8 @@ mix test test/mutare/ecto/query_test.exs     # one file
 mix test test/mutare/ecto/query_test.exs:42  # one test by line
 mix test test/mutare/ecto/semantic_test.exs  # the only DB-backed file (SQLite by default)
 MUTARE_TEST_POSTGRES=1 mix test              # also run the semantic suite against Postgres
+PROBE_FIX=test/probe/corpus/clauses.exs PROBE_OUT=/tmp/probe mix test test/probe/run_test.exs
+                                             # the differential probe over one corpus (opt-in)
 mix format                                   # format (.formatter.exs)
 mix check                                    # quality gate: format-check + credo + dialyzer
 mix docs                                     # ExDoc → doc/ (gitignored)
@@ -31,7 +33,8 @@ mix deps.get                                 # fetch deps
 `mix test` compiles everything, so there is no separate build step. Only that one file touches
 a DB — its two suites, semantic and spelling, each boot the Repo in `setup_all` (via
 `Mutare.Ecto.SemanticHarness.start_repo!/1`), so every **other** test run stays DB-free and the
-driver NIF cost is isolated to those modules.
+driver NIF cost is isolated to those modules. The differential probe (`test/probe/run_test.exs`)
+also boots a Repo, but defines no test unless `PROBE_FIX` is set.
 
 ### The semantic suite's engines (SQLite always, Postgres opt-in)
 
@@ -313,6 +316,14 @@ Each is the conclusion; the canonical statement is in the named module.
   states the reached set as hand-written queries, restating a pin where the delivery pins
   (`limit: ^3`). A gap asserts `MapSet.new()` beside a non-empty sibling under the same family
   name, so a misspelt family cannot pass vacuously.
+- The differential probe (`Mutare.Ecto.Probe`, run by `test/probe/run_test.exs`) is an opt-in
+  audit, not part of the suite or of CI — a corpus takes minutes per engine. It writes no
+  expectation per fixture: for every fixture of a corpus (`test/probe/corpus/*.exs`) it compares
+  the instrumented baseline with the uninstrumented query, runs every mutant, and compares each
+  reported replacement, patched into the source, with the delivered one. Findings go to a report
+  file; only a changed baseline, a metamutant that fails to compile, or a fixture that does not
+  compile uninstrumented fails the run. The switches (`PROBE_FIX`, `PROBE_OUT`, `PROBE_PG`,
+  `PROBE_V`) are documented in the runner, the report in the module.
 - The fixtures and assertions are engine-agnostic: every DB helper takes the Repo module first,
   `H.full_join_supported?/1` runtime-gates the one FULL-JOIN fixture, and aggregate values route
   through `to_number/1` (Postgres hands back `Decimal` where SQLite gives a float). Fixtures:

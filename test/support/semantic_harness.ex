@@ -22,6 +22,8 @@ defmodule Mutare.Ecto.SemanticHarness do
   # `under(repo, id, …)` the mutant; a semantic test asserts the two result sets differ in the
   # SQL-meaningful way the mutation predicts.
 
+  require Ecto.Query
+
   alias Mutare.Ecto.TestSupport
   alias Mutare.{Site, Test}
 
@@ -314,20 +316,70 @@ defmodule Mutare.Ecto.SemanticHarness do
   """
   @spec outcome(module(), non_neg_integer(), (-> Ecto.Queryable.t())) :: outcome()
   def outcome(repo, id, fun) when is_integer(id) and id >= 0 do
+    case observation(repo, id, fun) do
+      {:runs, sql, params, _result} -> {:runs, sql, params}
+      {:breaks, stage, _message} -> {:breaks, stage}
+    end
+  end
+
+  @typedoc """
+  A `t:outcome/0` with what it leaves out: the result the statement returned, or the message of
+  the exception that stopped the query.
+  """
+  @type observation ::
+          {:runs, sql :: String.t(), params :: [term()], result :: term()}
+          | {:breaks, :build | :plan | :run, message :: String.t()}
+
+  @doc """
+  The `t:observation/0` of the query `fun` builds under active mutant `id` (`0` for the
+  baseline) — `outcome/3` before it is reduced to a normal form.
+
+  The result is what tells two mutants apart where the statement cannot: a mutant of a preload
+  changes a *second* query, and one of a pinned `select` map changes the shape the rows are
+  returned in. The message is for a report to print, never to compare by (it is adapter detail).
+
+  A query with an `update` is run by `update_all`, and observed as the count and returned rows
+  together with the updated schema's table as the update left it, inside a transaction that is
+  then rolled back — so one mutant's write is seen and never reaches the next observation.
+  """
+  @spec observation(module(), non_neg_integer(), (-> Ecto.Queryable.t())) :: observation()
+  def observation(repo, id, fun) when is_integer(id) and id >= 0 do
     activate(id, fn ->
       with {:ok, query} <- attempt(:build, fun),
            {:ok, {sql, params}} <-
-             attempt(:plan, fn -> Ecto.Adapters.SQL.to_sql(:all, repo, query) end),
-           {:ok, _rows} <- attempt(:run, fn -> repo.all(query) end) do
-        {:runs, sql, params}
+             attempt(:plan, fn -> Ecto.Adapters.SQL.to_sql(operation(query), repo, query) end),
+           {:ok, result} <- attempt(:run, fn -> run(repo, operation(query), query) end) do
+        {:runs, sql, params, result}
       end
     end)
   end
 
+  defp operation(%Ecto.Query{updates: [_ | _]}), do: :update_all
+  defp operation(_queryable), do: :all
+
+  defp run(repo, :all, query), do: repo.all(query)
+
+  defp run(repo, :update_all, query) do
+    {:error, observed} =
+      repo.transaction(fn ->
+        {count, returned} = repo.update_all(query, [])
+        repo.rollback({count, returned, table_after(repo, query)})
+      end)
+
+    observed
+  end
+
+  # A schemaless update names no fields to read its table back by, so only its count and
+  # returned rows are observed.
+  defp table_after(repo, %Ecto.Query{from: %{source: {_table, schema}}}) when not is_nil(schema),
+    do: repo.all(Ecto.Query.order_by(schema, ^schema.__schema__(:primary_key)))
+
+  defp table_after(_repo, _schemaless), do: :unread
+
   defp attempt(stage, fun) do
     {:ok, fun.()}
   rescue
-    _error -> {:breaks, stage}
+    error -> {:breaks, stage, Exception.message(error)}
   end
 
   @doc """

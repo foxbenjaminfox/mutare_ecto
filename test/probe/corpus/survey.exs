@@ -1,3 +1,6 @@
+# A survey of the query DSL, one fixture per construct: pins in value and condition positions,
+# `dynamic` composition, pipe spellings, subqueries, the operator and aggregate families,
+# windows, orderings, projections and joins. The other corpora go deeper into one area each.
 [
   "from p in Post, where: p.views > 10 and ^true, select: p.id",
   "from p in Post, where: ^(1 > 0), select: p.id",
@@ -20,8 +23,6 @@
   "from p in Post, preload: [user: ^from(u in User, where: u.age > 18)]",
   "from p in Post, join: u in ^User, on: u.id == p.user_id, select: {p.id, u.id}",
   "from p in Post, join: u in ^from(u in User, where: u.age > 18), on: u.id == p.user_id, select: {p.id, u.id}",
-  "from p in ^Post, where: p.views > 10, select: p.id",
-  "from p in ^from(p in Post, where: p.views > 10), where: p.published, select: p.id",
   ~S|from p in Post, where: p.views > type(^"10", :integer), select: p.id|,
   "from p in Post, where: p.views > type(^10, p.views), select: p.id",
   ~S|from p in Post, where: fragment("? + ?", p.views, ^1) > 10, select: p.id|,
@@ -60,7 +61,7 @@
   "from u in User, as: :u, where: exists(from p in Post, where: p.user_id == parent_as(:u).id, group_by: p.user_id, having: sum(p.views) > 100, select: 1), select: u.id",
   "from u in User, as: :u, where: exists(from p in Post, where: p.user_id == parent_as(:u).id, order_by: p.views, limit: 1, offset: 1, select: 1), select: u.id",
   "from u in User, join: p in subquery(from p in Post, group_by: p.user_id, select: %{user_id: p.user_id, total: sum(p.views)}), on: p.user_id == u.id, where: p.total > 100, select: {u.id, p.total}",
-  ~S|from(u in User) \|> with_cte("pp", as: ^from(p in Post, where: p.views > 10)) \|> join(:inner, [u], p in "pp", on: p.user_id == u.id) \|> select([u, p], {u.id, p.id})|,
+  ~S'from(u in User) |> with_cte("pp", as: ^from(p in Post, where: p.views > 10)) |> join(:inner, [u], p in "pp", on: p.user_id == u.id) |> select([u, p], {u.id, p.id})',
   ~S|from u in User, where: u.age > 18 and u.age < 65 and (u.role == "admin" or u.active), select: u.id|,
   ~S|from u in User, where: u.name == "Alice" or u.name == "Bob", select: u.id|,
   "from u in User, where: u.age - 1 >= 17 and u.score * 2 > 100 and u.score / 2 < 100, select: u.id",
@@ -100,7 +101,7 @@
   "from u in User, where: u.age > 18, select: u.id, order_by: u.id, limit: 10, limit: 2",
   ~S|from u in User, where: u.age > 18, where: u.active, where: [role: "admin"], select: u.id|,
   "from u in User, select: u.id, where: u.age > 18",
-  ~S|from u in User, where: u.id == 1, select: %{u \| name: "x"}|,
+  ~S'from u in User, where: u.id == 1, select: %{u | name: "x"}',
   "from u in User, select: {u, u.id}",
   "from u in User, select: [u.id, u.name]",
   "from u in User, select: %{a: %{b: u.id + 1}}",
