@@ -23,7 +23,7 @@ defmodule Mutare.Ecto.TestSupport do
     do: Mutare.Test.diffs_for(source, mutators(opts), :ecto, transform_opts(opts))
 
   @doc """
-  Every `Mutare.Transform.Site` recorded for `source` — the transform result itself.
+  Every `Mutare.Site` recorded for `source` — the transform result itself.
 
   For assertions on a Site's own fields (`variant`, `note`, `line`, `mutator`, `ignored`, …) that
   the `diffs` projections drop; `# mutare:ignore` directives are resolved, as in a real run. `opts`

@@ -19,7 +19,7 @@ defmodule Mutare.Ecto.ApplyActionRoutesTest do
 
     assert diffs(src, mutators: [@atom, {Mutare.Ecto, repo: MyApp.Repo}]) == []
 
-    # Not vacuous: without the plugin (and so without its marks), the same atom mutates.
+    # Not vacuous: without the plugin (and so without its routes), the same atom mutates.
     assert [{:atom, ":update", ":mutare"}] = diffs(src, mutators: [@atom])
   end
 

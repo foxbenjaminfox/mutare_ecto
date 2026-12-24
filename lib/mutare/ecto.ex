@@ -9,7 +9,7 @@ defmodule Mutare.Ecto do
       # .mutare.exs
       [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}]]
 
-  Listing it both registers the plugin's macro routing (via `c:Mutare.CallRouting.call_routes/0`,
+  Listing it both registers the plugin's call routing (via `c:Mutare.CallRouting.call_routes/0`,
   discovered automatically) and enables its mutations. Query, changeset, and schema handling do
   not require `repo:`; that option only identifies the module(s) matched by the Repo-call families.
 

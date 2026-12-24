@@ -40,7 +40,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
         do: mutated
   end
 
-  describe "a fully :skip-registered nested macro" do
+  describe "a fully :raw-registered nested macro" do
     test "is left opaque — its in-fragment condition is not mutated" do
       src = """
       defmodule M do
@@ -63,7 +63,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
   end
 
   describe "a partially-routed nested macro (`[:expression, :raw]`)" do
-    test "mutates the :expression argument but leaves the :skip argument raw" do
+    test "mutates the :expression argument but leaves the :raw argument as written" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -78,7 +78,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
       assert "u.age >= 18" in muts
       assert "19" in muts
 
-      # ...while the :skip argument (the trailing label) is never the AtomLiteral sentinel, even with
+      # ...while the :raw argument (the trailing label) is never the AtomLiteral sentinel, even with
       # atom mutation enabled.
       refute ":mutare" in muts
 
@@ -90,7 +90,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
   end
 
   describe "the Aggregate swap inside a hosted having" do
-    test "does not reach an aggregate wrapped in a :skip-registered macro" do
+    test "does not reach an aggregate wrapped in a :raw-registered macro" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -126,7 +126,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
   # sibling condition that *does* mutate rather than an empty set, since a standalone clause's drop
   # rewrite — unlike a whole-`from`'s — is not filtered by the `from(` guard.
   describe "the standalone and piped condition macros" do
-    test "a direct where(q, [u], cond) leaves a nested :skip macro opaque" do
+    test "a direct where(q, [u], cond) leaves a nested :raw macro opaque" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -137,7 +137,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
 
       muts = hosted_mutateds(src, mutators: @mutators, extensions: @routing)
 
-      # The un-wrapped sibling comparison still mutates; the :skip macro's condition does not.
+      # The un-wrapped sibling comparison still mutates; the :raw macro's condition does not.
       assert "u.score >= 5" in muts
       refute "19" in muts
 
@@ -147,7 +147,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
       assert_compiles(src, mutators: @mutators, extensions: @routing)
     end
 
-    test "a piped q |> where([u], cond) leaves a nested :skip macro opaque" do
+    test "a piped q |> where([u], cond) leaves a nested :raw macro opaque" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -166,7 +166,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
       assert_compiles(src, mutators: @mutators, extensions: @routing)
     end
 
-    test "a piped having([u], cond) leaves a :skip macro wrapping an aggregate opaque" do
+    test "a piped having([u], cond) leaves a :raw macro wrapping an aggregate opaque" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -194,7 +194,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
   # `join/5` call (`Host.join_target`). Both walk the on-condition through the shared catalog, so both
   # must honour a nested `:raw` macro. Each anchors on the sibling comparison that *does* mutate.
   describe "the join `on:` condition path" do
-    test "a from(..., join:, on:) keyword clause leaves a nested :skip macro opaque" do
+    test "a from(..., join:, on:) keyword clause leaves a nested :raw macro opaque" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -210,7 +210,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
 
       muts = hosted_mutateds(src, mutators: @mutators, extensions: @routing)
 
-      # The on-condition's own comparison still swaps; the :skip macro's condition does not.
+      # The on-condition's own comparison still swaps; the :raw macro's condition does not.
       assert "p.user_id != u.id" in muts
       refute "2" in muts
 
@@ -222,7 +222,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
       assert_compiles(src, mutators: @mutators, extensions: @routing)
     end
 
-    test "a standalone join(:inner, [u], p in S, on:) leaves a nested :skip macro opaque" do
+    test "a standalone join(:inner, [u], p in S, on:) leaves a nested :raw macro opaque" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -252,8 +252,8 @@ defmodule Mutare.Ecto.MacroSkipTest do
   # safe mutation) by transposing the list, and the macro's argument source is left exactly as the
   # author wrote it. This is what makes reordering safe across an opaque macro: we never need to
   # rewrite — or even understand — the macro's arguments.
-  describe "a binding reorder across a :skip macro" do
-    test "swaps the binding list in place and never the :skip macro's argument source" do
+  describe "a binding reorder across a :raw macro" do
+    test "swaps the binding list in place and never the :raw macro's argument source" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -383,7 +383,7 @@ defmodule Mutare.Ecto.MacroSkipTest do
   describe "the declarative `:call_routes` config channel" do
     @config_routes [{RoutingExtension, :opaque, 1, :raw}]
 
-    test "a config-registered :skip is honored inside a hosted where" do
+    test "a config-registered :raw is honored inside a hosted where" do
       src = """
       defmodule M do
         import Ecto.Query

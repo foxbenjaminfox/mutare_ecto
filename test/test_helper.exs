@@ -1,5 +1,5 @@
 # The semantic-layer tests bring up their own SQLite-backed `MyApp.Repo` in `setup_all`
-# (`Mutare.Ecto.SemanticHarness.start_repo!/0`), so the Repo and the exqlite NIF's runtime cost
+# (`Mutare.Ecto.SemanticHarness.start_repo!/1`), so the Repo and the exqlite NIF's runtime cost
 # only touch that one file. Every other test run stays DB-free.
 # Some fixtures need a newer Ecto than the declared minimum (3.12.0) the CI matrix runs:
 # `identifier/1` and `constant/1` arrived in 3.13, and before 3.12.5 the planner crashes on a

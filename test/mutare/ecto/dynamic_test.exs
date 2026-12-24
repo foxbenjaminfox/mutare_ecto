@@ -16,7 +16,7 @@ defmodule Mutare.Ecto.DynamicTest do
 
   # The full-family plugin instance plus core's shipped routing-only fixture
   # (`Mutare.Test.RoutingExtension`, threaded via `extensions:`), for the nested-`:raw`
-  # opacity test — foreign macro routing shipped by an independent module, no hand-rolled provider.
+  # opacity test — foreign call routing shipped by an independent module, no hand-rolled provider.
   @all_families [{Mutare.Ecto, repo: MyApp.Repo, families: :all}]
   @routing [Mutare.Test.RoutingExtension]
 
@@ -218,7 +218,7 @@ defmodule Mutare.Ecto.DynamicTest do
       assert_compiles(src)
     end
 
-    test "a nested :skip author macro is opaque — its in-fragment literals never mutate" do
+    test "a nested :raw author macro is opaque — its in-fragment literals never mutate" do
       src = """
       defmodule M do
         import Ecto.Query

@@ -49,7 +49,7 @@ defmodule Mutare.EctoTest do
       assert {Ecto.Query, :limit, :any, :routing} in macros
       assert {Ecto.Query, :join, :any, :routing} in macros
 
-      # `dynamic` is an in-fragment helper, not a query-threading stage, so it stays :skip.
+      # `dynamic` is an in-fragment helper, not a query-threading stage, so it stays :raw.
       assert {Ecto.Query, :dynamic, :any, :raw} in macros
     end
 

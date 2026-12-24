@@ -75,7 +75,7 @@ defmodule Mutare.Ecto.DispatcherTest do
       assert {"u.x > ^v", "u.x >= ^v"} in ecto_diffs(src)
     end
 
-    test "a fully-qualified is_named_binding call resolves to no mutation (the :skip kind)" do
+    test "a fully-qualified is_named_binding call resolves to no mutation (the :raw kind)" do
       # Mirrors `Mutare.Ecto.SurfaceTest`'s "entirely inert" case, but reached via this fallback
       # classification instead of the primary `QueryCall.parse` path.
       src = """

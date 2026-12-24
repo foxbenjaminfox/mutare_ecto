@@ -1,7 +1,7 @@
 defmodule MyApp.Seed do
   @moduledoc false
   # Creates the fixture tables and seeds the read-only dataset the semantic tests query. Called once
-  # from `Mutare.Ecto.SemanticHarness.start_repo!/0` (the semantic suite's `setup_all`) after the Repo
+  # from `Mutare.Ecto.SemanticHarness.start_repo!/1` (the semantic suite's `setup_all`) after the Repo
   # starts. The rows are hand-picked so that *every* SQL
   # mutant family the catalog emits flips at least one row relative to the baseline — that boundary
   # is what lets a semantic test prove the injected `dynamic` actually ran:

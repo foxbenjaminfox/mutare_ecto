@@ -84,7 +84,7 @@ extending `../mutare` is an **option**, not the default — **consult the user b
 adding anything to core** (the alternatives: a plugin-side approach, or narrowing the task).
 Core seams that have gone that route after such a decision:
 
-- the selector host (`Mutare.Mutator.MacroHost`) and `:routing`/`:hosted` macro routing;
+- the selector host (`Mutare.Mutator.MacroHost`) and `:routing`/`:hosted` call routing;
 - `{:keyword, …}` per-pair routing and `:interpolated` in-place delivery;
 - the `Site` `note` channel;
 - the plugin-config toolkit (`c:Mutare.Mutator.init/1` + `use Mutare.Mutator.Families`);
@@ -93,7 +93,6 @@ Core seams that have gone that route after such a decision:
   whole-call rebuilds in collect (NOTES "Inner `from` inside a pin interior: whole-call rewrites only, no condition swaps");
 - `c:Mutare.Mutator.finalize/2`, run by core on both delivery paths;
 - `c:Mutare.Mutator.required_modules/0`, the environment guard;
-- the shared `:structural` argument-mark label (`Mutare.Mutator.structural_label/0`/`pinned?/1`);
 - `Mutare.AST.numeric_alternatives/3`, the off-by-one/zero table the literal arms share with core;
 - `Mutare.CallRouting.Call.resolved_module/2`, a classifier's read of a module name in the
   call's arguments through the call site's aliases and the module `__MODULE__` names there (the
@@ -128,11 +127,12 @@ gives each entry its own isolated generated lockfile; normal local commands cont
 two adapter behaviours, `Mutare.CallRouting` and `Mutare.Mutator.MacroHost`. Every callback
 delegates: `init/1` → `Mutare.Ecto.Config` (options parsed once, delivered as `context.config`);
 `call_routes/0`/`hosted_macros/0` are derived from `Mutare.Ecto.Surface` (query macros) and
-`Mutare.Ecto.Changeset.stages/0` (changeset stages); `route_arguments/2` →
+`Mutare.Ecto.Changeset.stages/0` (changeset stages); `route_arguments/1` →
 `Mutare.Ecto.Host.Routing` for an `Ecto.Query` call and `Mutare.Ecto.Changeset.Routing` for an
 `Ecto.Changeset` one; `host/2` → `Mutare.Ecto.Host`; `mutate/2` → `Mutare.Ecto.Dispatcher`
 (tags → `Mutare.Ecto.Tag.to_mutation/1`); `finalize/2` → `Mutare.Ecto.Equivalence` (the one
-filter + note funnel); `argument_marks/1` pins `apply_action`'s action atom
+filter + note funnel). `call_routes/0` also routes `apply_action`'s action atom `:raw`, which
+holds it back from every core family
 (NOTES "`apply_action`'s action atom: pinned against core's value families, never mutated").
 Each core→plugin boundary — `Dispatcher`, `Host.host/2`, `finalize/2` — unpacks core's context
 **once** into the plugin-owned `%Mutare.Ecto.Context{}` (`Mutare.Ecto.Context`), the one reader of
@@ -171,7 +171,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `resolved.ex` | resolves the call's raw/hosted regions through `Mutare.Analyze.resolve/2` at the dispatcher and host boundaries so the SQL catalogs can identify nested calls and read their routes |
 | `tag.ex` | `%Tag{family, node, label, attribution}` — the one shape every producer emits; `to_mutation/1`; home of what the `attribution` field means |
 | `host.ex` | selector-host coordinator (bucket 3): a hosted call → `Target`s |
-| `host/routing.ex` | `route_arguments/2`, the per-argument classifier; home of the routing rationale (`:hosted`/`:expression`/`:skip`/`:interpolated`/`{:keyword, …}`) and of which keyword-pair values interpolate (a column typed so that `cast/1` keeps the literal) |
+| `host/routing.ex` | `route_arguments/1`, the per-argument classifier; home of the routing rationale (`:hosted`/`:expression`/`:raw`/`:interpolated`/`{:keyword, …}`) and of which keyword-pair values interpolate (a column typed so that `cast/1` keeps the literal) |
 | `host/condition.ex` | `shape/1`, the one predicate-versus-keyword-filter classification routing, hosting (the weave and its `StaticCondition` fallback) and the subquery recursion share, reporting a predicate's kind (`:expression` / `:root_pin`) for `Target` to deliver by; `locate/2`, `from_indices/1`, `locate_on/1` — where a host-owned predicate sits, shared by the weave and its fallback; home of the hosted-condition shapes and of the located-by-position rule — a condition's binding declaration is read from its arity-determined slot, never searched for, and is one of *written* / *omitted* / *uninterpretable* |
 | `host/bindings.ex` | interprets binding declarations and renders the list a woven `dynamic/2` re-declares, as `{:ok, declarations} \| :error`; home of join placement (the join-slot rule: every join, whether a `from` join clause or the one a standalone `join/4,5` adds, holds one positional slot, an unnamed one re-declaring as `_`; and the `...` anchor rule) and of source-binding discovery |
 | `host/catalog.ex` | the own-catalog + island mutants for one hosted condition |

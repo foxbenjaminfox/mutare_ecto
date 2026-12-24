@@ -1955,7 +1955,7 @@ defmodule Mutare.Ecto.HostTest do
       assert routing("join(query, :inner, [u], p in Post, on: [views: 5])") ==
                [:expression, :raw, :raw, :raw, {:keyword, [{:keyword, [:interpolated]}]}]
 
-      # The same nil/compound exclusions the `where` shorthand applies (`pair_treatment/1`).
+      # The same nil/compound exclusions the `where` shorthand applies (`pair_treatment/3`).
       assert routing("join(query, :inner, [u], p in Post, on: [views: nil, id: u.id])") ==
                [:expression, :raw, :raw, :raw, {:keyword, [{:keyword, [:raw, :raw]}]}]
     end
@@ -1975,11 +1975,11 @@ defmodule Mutare.Ecto.HostTest do
       assert routing("foobar(query, 1)") == []
     end
 
-    test "a clause-less from(Post) routes :skip (nothing to host)" do
+    test "a clause-less from(Post) routes :raw (nothing to host)" do
       assert routing("from(Post)") == [:raw]
     end
 
-    test "a from with a malformed (non-list) second argument routes it :skip" do
+    test "a from with a malformed (non-list) second argument routes it :raw" do
       # `rest` is `[clauses]` for the ordinary `from(source, kw)` shape; a non-list single trailing
       # argument is malformed AST that still routes `:raw`, same as a clause-less `from(Post)` —
       # but unlike the clause-less case (`rest = []`, where `List.duplicate(_, 0)` never places the

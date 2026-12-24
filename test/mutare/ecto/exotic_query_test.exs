@@ -902,7 +902,7 @@ defmodule Mutare.Ecto.ExoticQueryTest do
       # `base` is an ordinary from — fully mutated where it is built…
       assert {"p.views > 10", "p.views >= 10"} in diffs
       # …while the inline subquery source sits inside the from's skipped source position, so
-      # its interior is out of reach. (The from-source is routed :skip wholesale; the idiomatic
+      # its interior is out of reach. (The from-source is routed :raw wholesale; the idiomatic
       # build-then-wrap form above is how a subquery's interior earns mutants.)
       refute Enum.any?(mutated, &(&1 =~ "p.views >= 100"))
       refute Enum.any?(mutated, &(&1 =~ "p.views > 101"))

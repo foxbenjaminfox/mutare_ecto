@@ -19,7 +19,7 @@ defmodule Mutare.Ecto.Subquery do
   #   An overridden bound never mutates.
   # * Ordering and its value expressions mutate in windowed value queries (a limit or offset,
   #   written or possibly brought by an opaque source). Elsewhere only an ordering value mutant
-  #   that may change whether the query aggregates is kept (`aggregating_ordering/2`).
+  #   that may change whether the query aggregates is kept (`aggregating_ordering/3`).
   #   Unwindowed scalar ordering is still not composed, even on SQLite where it can be live.
   # * General clause drops (including group_by/distinct) remain unimplemented here.
   #

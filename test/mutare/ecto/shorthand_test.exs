@@ -69,7 +69,7 @@ defmodule Mutare.Ecto.ShorthandTest do
                  [:expression, :raw, {:keyword, [:interpolated]}]
       end
 
-      # The pair-value exclusions are the same ones (`pair_treatment/1`).
+      # The pair-value exclusions are the same ones (`pair_treatment/3`).
       assert routing(~s|where(q, [p], a: ^v, b: 5)|) ==
                [:expression, :raw, {:keyword, [:raw, :interpolated]}]
     end
@@ -90,7 +90,7 @@ defmodule Mutare.Ecto.ShorthandTest do
       assert [:raw, {:keyword, treatments}] =
                routing(~s|from("posts", where: [a: 1], select: [:id])|)
 
-      # where value → nested {:keyword, [:interpolated]}; select → :skip.
+      # where value → nested {:keyword, [:interpolated]}; select → :raw.
       assert treatments == [{:keyword, [:interpolated]}, :raw]
     end
 
@@ -385,7 +385,7 @@ defmodule Mutare.Ecto.ShorthandTest do
     # not: the host reads the classifier's own decision (`Host.Condition.shape/1`).
 
     # Shorthand values: a numeric (the default-on literal arm), a boolean and a string (opt-in
-    # arms), several pairs, and a pinned value — whose interior is nobody's (`pair_treatment/1`
+    # arms), several pairs, and a pinned value — whose interior is nobody's (`pair_treatment/3`
     # routes it raw), so the host must not sub-contract it to core either.
     @shorthands [
       ~s|[score: 5]|,

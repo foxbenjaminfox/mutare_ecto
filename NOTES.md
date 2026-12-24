@@ -68,18 +68,20 @@ see the design-history entry "Persistence: the rewrite restates the write's Repo
 Mutating the atom is a cheap mutant we decline to offer; getting it *wrong* inside another
 family's mutant is a spurious kill. Both say: reproduce it, never fork it.
 
-So the surface is suppression shipped by the plugin, not mutation: `argument_marks/1` on
-`Mutare.Ecto` declares `{Ecto.Changeset, :apply_action(!), 2, [1]}` under core's shared
-`:structural` label — promoted in core for this case (`Mutare.Mutator.structural_label/0` +
-`pinned?/1`; every `:skip_arguments`-honouring value family declines at the marked position; see
-core NOTES "The `:structural` shared mark"). Rejected shapes: reusing `:timeout` (its readers are
+So the surface is suppression shipped by the plugin, not mutation: `call_routes/0` on
+`Mutare.Ecto` routes `{Ecto.Changeset, :apply_action(!), 2, [:expression, :raw]}`. Core neither
+offers nor descends a `:raw` argument, so no mutator is consulted at the atom, while the
+changeset beside it stays an ordinary expression (core NOTES "Call routing: `:skip`, `:raw`,
+`:interior`, keyed refinements; `argument_marks` replaces `:skip_arguments`"). The pin first
+shipped as an argument mark under a shared `:structural` label, which core promoted for this case
+and removed once routing could say the same thing: a mark holds a position back only from the
+mutators that choose to read it, a route from all of them. Rejected shapes: an `argument_marks/1`
+declaration under `:timeout`, the one label core's families still read (its readers are
 value-aware — `AtomLiteral` holds back only `:infinity`, so the mislabel wouldn't even work);
-forging the reserved `__mutare_self__.*` label (breaks under `:as`, abuses the namespace core
-carved out); per-family user `:skip_arguments` config (works today but inverts ownership — every
-app would re-encode plugin knowledge). Known limit: a mark pins the named node only, so
-identifier-*list* positions (`validate_required(cs, [:name])`, `cast/3`'s permitted list) are not
-coverable this way — the interior atoms are offered unmarked. If those ever need pinning, core
-would need descent-propagating marks. Proven in `structural_marks_test.exs` (held back with the
+a user `call_routes:` entry (works, but inverts ownership — every app would re-encode plugin
+knowledge). The same routes later pinned the changeset stages' field atoms and option keys, and
+deliberately left a field *list* (`validate_required(cs, [:name])`) to core's list families —
+`Mutare.Ecto.Changeset.Routing`. Proven in `apply_action_routes_test.exs` (held back with the
 plugin enabled, mutating without it — plus the piped/imported spellings and a positional
 sibling-atom control).
 
@@ -316,7 +318,7 @@ defining an alias (`? AS n`), which SQLite lets a `where` read.
 Round seventeen found the ordering pruned wholesale where no window makes the order visible,
 though an aggregate in `ORDER BY` decides aggregation (Postgres aggregates by it; SQLite rejects
 it on an otherwise non-aggregating query). An ordering value mutant is now kept there when it may
-change whether the query holds an aggregate (`aggregating_ordering/2`), in both modes.
+change whether the query holds an aggregate (`aggregating_ordering/3`), in both modes.
 
 Round eighteen found the in-list element drop reading identical syntax as one value, a proxy
 for "evaluates to the same member": two `^next_id()` calls need not. Grouping now requires an
@@ -647,7 +649,7 @@ baseline-parity check across every arm of Ecto's dispatch and every hosted posit
 `Host.Target` first told a root pin by matching the written `^` itself — a second reading of a value
 `Mutare.Ecto.Host.Condition.shape/1` had already classified, as a predicate. The kind is now part of
 that one classification (`{:predicate, :root_pin}` beside `{:predicate, :expression}`), carried by
-`locate/1`'s struct and the host's keyword-value paths into every condition target, so the same
+`locate/2`'s struct and the host's keyword-value paths into every condition target, so the same
 decision says whether the host owns a value and how it weaves it.
 
 ### Ordering: implicit-direction flip replaces the order_by clause drop
@@ -793,9 +795,9 @@ occurrence would be a multi-point rebuild the walk does not offer.
 `Mutare.Ecto.Host.Routing` used to decide whether a composable macro's first argument was the
 threaded query by **shape** — a bare variable, a nested pipe, or a call whose name was a
 registered query builder (`Surface.query_builder?/1`) routed `:expression`; anything else
-`:skip`. The shape test stood in for the one fact that actually places the query — whether the
+`:raw`. The shape test stood in for the one fact that actually places the query — whether the
 call is piped — and it was wrong for every legal computed queryable: `where(base_query(2), …)`,
-`where(if(…), …)`, `where(Ecto.Query.exclude(q, :order_by), …)` all routed `:skip`, so core never
+`where(if(…), …)`, `where(Ecto.Query.exclude(q, :order_by), …)` all routed `:raw`, so core never
 descended them and `base_query(2)`'s `2 → 3/1/0` silently vanished (while the same call piped,
 `base_query(2) |> where(…)`, kept them through `from_visible`'s default). The classifier now
 routes by core's `pipe_mode`: piped, no visible argument is the query; direct, the first one is,
@@ -813,7 +815,7 @@ records the original implementation before core exposed `Call.pipe_left`.
 at all — no comparison, no literal, no filter drop, no bound — while the identical
 `from(Post, as: :post, …)` received eight. `Mutare.Ecto.AST.FromCall` took the source from the
 argument list, so a piped `from`'s one visible argument (the clause list) landed in the source
-slot; `Mutare.Ecto.Host.Routing` then stamped it `:skip`, and the host and `Mutare.Ecto.Query`
+slot; `Mutare.Ecto.Host.Routing` then stamped it `:raw`, and the host and `Mutare.Ecto.Query`
 each parsed a clause-less `from` and produced nothing. `FromCall` now places the clauses by the
 call's `pipe_mode` (`Mutare.Ecto.AST.QueryCall` carries core's stamp): piped, the source is
 `nil` — hidden, on the pipe's left — and every edit rebuilds the `from(…)` half at its written
@@ -844,7 +846,7 @@ node is itself a walk position, offered to the catalog by its parent, so a macro
 mutated however it was routed. The catalog now guards both halves of "is this Ecto's aggregate":
 the arity (`[_arg]`, the same binary/`/2` guard `Mutare.Ecto.Scalar` already carried for
 arithmetic and `coalesce`), and ownership — Ecto's aggregates are plain `Ecto.Query.API`
-functions, never routed macros, so a resolve-pass macro stamp (`Mutare.Calls.macro_treatment/1`)
+functions, never routed macros, so a resolve-pass route stamp (`Mutare.Calls.routed_treatments/1`)
 proves the call belongs to somebody else's grammar. The name-collision fixture is the plugin's own
 `Mutare.Ecto.AuthorMacros`; core's shipped `RoutingExtension` cannot stand in for it, because its
 macros are named nothing the plugin mutates.
@@ -931,7 +933,7 @@ which refuses a filter's pairs — so the metamutant failed to compile; the host
 overwrote the pins core had placed inside the list, leaving core's recorded mutants with no
 selector branch; and with the opt-in atom arm on, the catalog renamed the column
 (`[mutare: 5]`). The same held for a join's `on:` shorthand, and for a pinned pair value
-(`where: [score: ^(min + 1)]`), whose interior — nobody's, by `pair_treatment/1` — was
+(`where: [score: ^(min + 1)]`), whose interior — nobody's, by `pair_treatment/3` — was
 sub-contracted to core as soon as a sibling was hosted. The existing mixed-shorthand test used
 `[active: true]` under the default families, where the boolean arm is off and the catalog finds
 nothing, so it never exercised any of this.
@@ -939,7 +941,7 @@ nothing, so it never exercised any of this.
 `Mutare.Ecto.Host.Condition.shape/1` is now the one classification — Ecto's own rule: a written list
 literal is the filter builder's, anything else the host's (an expression, or a root pin Ecto
 dispatches on its runtime value — "Root pin: from `dynamic`-wrapped to pin-only") — read by the
-classifier, by both argument forms of `locate/1`, by the host's keyword-value paths, by the subquery
+classifier, by both argument forms of `locate/2`, by the host's keyword-value paths, by the subquery
 recursion, and by the host's whole-call fallback (`Mutare.Ecto.StaticCondition`), which would
 otherwise take a subquery-bearing filter (`having: [score: subquery(…)]`) for a declined predicate
 and catalog its keys. The subquery case differs in one respect, kept deliberately: an interior

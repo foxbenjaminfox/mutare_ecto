@@ -621,7 +621,7 @@ defmodule Mutare.Ecto.SemanticCases do
 
       # Mutant lookup comes straight from core — the harness owns no lookup helper. Most tests are the
       # standard flip-and-compare pair, resolved and observed in one step by core's `observe_mutant/3`
-      # (through `H.observe/3` / the `observe_*` helpers below): the mutant named by its
+      # (through `H.observe/4` / the `observe_*` helpers below): the mutant named by its
       # `{original, mutated}` diff, using exact strings or regular expressions. When distinct
       # sites have the same logical diff, select their source location first. The baseline runs
       # first, pinned to core's baseline selection. `site_id/2` remains for a build observed under
@@ -644,7 +644,7 @@ defmodule Mutare.Ecto.SemanticCases do
 
       defp q_under(module, id), do: H.under(@repo, id, fn -> apply(module, :q, []) end)
 
-      # The flip-and-compare pair for fixture `module`'s `q/0` (`H.observe/3` — core's
+      # The flip-and-compare pair for fixture `module`'s `q/0` (`H.observe/4` — core's
       # `observe_mutant/3` over the harness's Repo observation), both sides sorted like `ids/2`.
       # The workhorse of the query-family tests.
       defp observe_ids(module, sites, pattern) do
