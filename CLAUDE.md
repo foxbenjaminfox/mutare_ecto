@@ -76,7 +76,7 @@ analyzes `lib/`, not the test-only fixtures.
 
 ## The `mutare` dependency and the `../mutare` checkout
 
-`mix.exs` targets `{:mutare, "~> 0.6.0"}`, with direct-call pipe delivery, public region
+`mix.exs` targets `{:mutare, "~> 0.6.2"}`, with direct-call pipe delivery, public region
 resolution (`Mutare.Analyze.resolve/2`), core-owned rerouting of rebuilt calls, and
 `__MODULE__` resolution in a routed call's arguments.
 The lockfile pins the published core package.

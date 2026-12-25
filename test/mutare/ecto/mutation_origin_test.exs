@@ -8,6 +8,11 @@ defmodule Mutare.Ecto.MutationOriginTest do
     {Mutare.Ecto, families: [:comparison, :integer_literal, :coalesce, :membership]}
   ]
 
+  # A stage drop is reported over the stage's own call, so these fixtures write each condition
+  # as a stage; a `from` clause drop's range is not yet a standalone patch (NOTES "Clause-drop
+  # attribution does not yet describe a standalone source patch").
+  @stage_mutators [{Mutare.Ecto, families: [:comparison, :filter_drop]}]
+
   # Exercise real Ecto delivery as well as the report: each patch must build the
   # same query as the corresponding selected branch, including the baseline.
   for query <- [
@@ -15,38 +20,65 @@ defmodule Mutare.Ecto.MutationOriginTest do
         ~s|where("posts", [p], ^dynamic([p], p.score > ^(n * 2)))|,
         ~s|where("posts", [{p, 0 + 0}], p.score > ^(n * 2))|,
         ~s|from(p in "posts", where: is_nil(coalesce(p.score, 2)))|,
-        ~s|from(p in "posts", where: p.score > ^(n * 2) and p.views < ^(n + 1))|
+        ~s|from(p in "posts", where: p.score > ^(n * 2) and p.views < ^(n + 1))|,
+        # A pinned call in keyword form: without the written parentheses the patch's `do:`
+        # would belong to the argument list around it.
+        ~s|from(p in "posts", where: p.score > ^(if n > 1, do: n * 2, else: 20))|,
+        ~s|from(p in "posts", where: p.id in ^(for x <- [1, n], x > 0, do: x * 2))|
       ] do
     test "reported patches match selected queries: #{query}" do
-      source = """
-      defmodule Q do
-        import Ecto.Query
-        def q(n), do: #{unquote(query)}
-      end
-      """
+      assert_patches_match(unquote(query), @mutators)
+    end
+  end
 
-      {[instrumented], sites} = Mutare.Test.compile_metamutant(source, @mutators)
-      assert sites != []
+  # A stage inside a capture. Dropping it removes a placeholder the capture mentions (`&1`,
+  # leaving `&2` alone, or the only one), which no capture can spell: the patch is the `fn`
+  # the capture stands for, over the whole capture. A swap inside the condition keeps both
+  # placeholders and so keeps its narrow patch.
+  for query <- [
+        ~s|Enum.reduce([n, 5], "posts", &where(&2, [p], p.score > ^&1))|,
+        ~s|then(dynamic([p], p.score > ^n), &where("posts", ^&1))|
+      ] do
+    test "reported patches match selected queries under a capture: #{query}" do
+      sites = assert_patches_match(unquote(query), @stage_mutators)
 
-      for site <- [nil | sites] do
-        patched =
-          if site,
-            do: Sourceror.patch_string(source, [%{range: site.range, change: site.mutated_code}]),
-            else: source
+      assert [drop] = Enum.filter(sites, &(&1.variant == ["filter_drop"]))
+      assert String.starts_with?(drop.original_code, "&")
+      assert String.starts_with?(drop.mutated_code, "fn ")
+    end
+  end
 
-        {[reference], []} = Mutare.Test.compile_metamutant(patched, [])
+  defp assert_patches_match(query, mutators) do
+    source = """
+    defmodule Q do
+      import Ecto.Query
+      def q(n), do: #{query}
+    end
+    """
 
-        for n <- [0, 3] do
-          actual =
-            Mutare.Test.with_active_mutant(if(site, do: site.id, else: 0), fn ->
-              inspect(instrumented.q(n))
-            end)
+    {[instrumented], sites} = Mutare.Test.compile_metamutant(source, mutators)
+    assert sites != []
 
-          assert actual == inspect(reference.q(n)),
-                 "query differs for #{inspect(site && {site.original_code, site.mutated_code})}"
-        end
+    for site <- [nil | sites] do
+      patched =
+        if site,
+          do: Sourceror.patch_string(source, [%{range: site.range, change: site.mutated_code}]),
+          else: source
+
+      {[reference], []} = Mutare.Test.compile_metamutant(patched, [])
+
+      for n <- [0, 3] do
+        actual =
+          Mutare.Test.with_active_mutant(if(site, do: site.id, else: 0), fn ->
+            inspect(instrumented.q(n))
+          end)
+
+        assert actual == inspect(reference.q(n)),
+               "query differs for #{inspect(site && {site.original_code, site.mutated_code})}"
       end
     end
+
+    sites
   end
 
   test "identical island expressions on different lines suppress independently" do

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Mutare 0.6.2 (`{:mutare, "~> 0.6.2"}`). On 0.6.0 the diff of some survivors was
+  not code that compiles, though the mutant that ran was right. A condition comparing with a
+  pinned `if`, `for` or `with` in keyword form lost the pin's parentheses
+  (`p.views > ^(if flag, do: 10, else: 20)` was shown as `^if flag, do: 10, else: 20`). A
+  dropped filter stage inside a capture (`&where(&2, [u], u.age > ^&1)`) was shown as
+  `(&2)`, and is now shown as the function the capture stands for
+  (`fn _, arg2 -> arg2 end`).
+
 ### Fixed
 
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation

@@ -39,7 +39,7 @@ Add both Mutare and this plugin to the app you want to test, in `:dev`/`:test`:
 # mix.exs
 defp deps do
   [
-    {:mutare, "~> 0.6.0"},
+    {:mutare, "~> 0.6.2"},
     {:mutare_ecto, "~> 0.4"}
   ]
 end
