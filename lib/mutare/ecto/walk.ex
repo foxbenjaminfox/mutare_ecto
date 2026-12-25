@@ -333,7 +333,7 @@ defmodule Mutare.Ecto.Walk do
 
   @doc """
   Whether `node` is one of `type/2`'s operand forms, `Ecto.Query.Builder.escape/5`'s `type/2`
-  heads (unchanged from Ecto 3.12 through 3.14), read through Sourceror's wrapping. Ecto expands
+  heads (unchanged from Ecto 3.12 through 3.15), read through Sourceror's wrapping. Ecto expands
   anything else once and retries.
   """
   @spec typable?(Macro.t()) :: boolean()

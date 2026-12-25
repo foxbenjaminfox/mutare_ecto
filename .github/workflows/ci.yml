@@ -154,15 +154,20 @@ jobs:
             ecto: "~> 3.13.0"
             ecto_sql: "~> 3.13.0"
             ecto_sqlite3: "~> 0.23.0"
-          - name: test (Ecto 3.14, latest)
+          - name: test (Ecto 3.14)
             lockfile: mix-ecto-3.14.lock
             ecto: "~> 3.14.0"
             ecto_sql: "~> 3.14.0"
             ecto_sqlite3: "~> 0.24.0"
+          - name: test (Ecto 3.15, latest)
+            lockfile: mix-ecto-3.15.lock
+            ecto: "~> 3.15.0"
+            ecto_sql: "~> 3.15.0"
+            ecto_sqlite3: "~> 0.27.0"
           - name: test (Ecto main, dev tip)
             lockfile: mix-ecto-main.lock
             ecto_git_branch: master
-            ecto_sqlite3: "~> 0.24.0"
+            ecto_sqlite3: "~> 0.27.0"
             allow-failure: true
     env:
       MIX_ENV: test
