@@ -440,6 +440,12 @@ each is unimplemented.
 
 ### A piped literal-`true` filter after an instrumented static chain
 
+Ecto 3.14.3 fixed this upstream ("Keep interpolated true filters that a later `or_where`
+depends on"): its runtime path now drops a `true` only where it is `and`-ed onto existing
+filters. On 3.15 the piped fixture below returns the same rows instrumented as natively. What
+follows describes the supported lines before 3.14.3, and the keyword-spelling rebuild stays
+for them.
+
 Ecto builds a query at compile time while every stage does (`Ecto.Query.Builder.apply_query/4`
 expands the query argument to an escaped struct), and at runtime from the first stage that
 does not. `Ecto.Query.Builder.Filter.apply/3` discards a filter whose expression is the literal

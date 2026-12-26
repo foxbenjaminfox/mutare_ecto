@@ -31,9 +31,11 @@ defmodule Mutare.Ecto.StaticCondition do
   condition, so each written predicate must be rebuilt statically. A sole explicit predicate
   on an association join can weave: Ecto attaches association constraints later, in planning.
 
-  **A filter that is, or may become, the literal `true`.** Ecto's runtime filter path discards a
-  `where`/`having` condition that expands to `true`, whatever its operator
-  (`Ecto.Query.Builder.Filter.apply/3`); the static build keeps it. Alone that loses nothing, but
+  **A filter that is, or may become, the literal `true`.** Before Ecto 3.14.3, Ecto's runtime
+  filter path discards a `where`/`having` condition that expands to `true`, whatever its operator
+  (`Ecto.Query.Builder.Filter.apply/3`); the static build keeps it. (From 3.14.3 the runtime
+  path keeps a `true` that an `or_` filter is combined with, and this rule only rebuilds what
+  could have been woven.) Alone the discard loses nothing, but
   `where: false, or_where: true` becomes `where: false`, and `where: true, or_where: p.x > 1`
   becomes `where: p.x > 1`. A woven branch that is the literal `true` is lost the same way,
   whether it is the original (baseline rows change) or a mutant (`or_where: coalesce(true, x)`

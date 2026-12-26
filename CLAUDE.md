@@ -259,7 +259,7 @@ Each is the conclusion; the canonical statement is in the named module.
 - **Weaving changes how Ecto builds a clause, and Ecto's dynamic path accepts less than its
   static one.** A weave Ecto rejects still compiles; it raises when the query is *built*, at
   baseline too. The dynamic path also discards a filter that is the literal `true`, even an
-  `or_where`, and types a condition `:any` where the static one types it `:boolean`, which
+  `or_where` (before Ecto 3.14.3), and types a condition `:any` where the static one types it `:boolean`, which
   changes how a pin under `coalesce` is cast. So hostability depends on the receiving clause as well as the expression
   (`Mutare.Ecto.StaticCondition`), and a hosted delivery is proven by building the query under
   every mutant (`TestSupport.assert_builds/3`), not by `assert_compiles/2`.
