@@ -49,6 +49,24 @@ defmodule Mutare.Ecto.ExoticQueryTest do
       assert [{"coalesce(^nil, p.published)", "^nil"}] = ecto_diffs(src, @coalesce)
     end
 
+    test "a dropped fallback cannot leave nil as the whole condition" do
+      # A join reads a written `on: nil` as no condition (`on: true`), and a woven one as
+      # SQL's NULL, so the mutant that ran joined no rows where its report joined all.
+      for clause <- [
+            ~s|join: c in "comments", on: coalesce(nil, p.id == c.post_id)|,
+            "where: coalesce(nil, p.published)",
+            "group_by: p.id, having: coalesce(nil, p.published)"
+          ],
+          delivery <- [:auto, :static] do
+        opts = [mutators: [{Mutare.Ecto, condition_delivery: delivery, families: [:coalesce]}]]
+        assert assert_builds(query(clause), & &1.q(), opts) == []
+      end
+
+      # Beneath the root a `nil` is an operand like any other.
+      src = query("where: not coalesce(nil, p.published)")
+      assert [{"coalesce(nil, p.published)", "nil"}] = ecto_diffs(src, @coalesce)
+    end
+
     test "a projection stays an expression, even in a list" do
       for projection <- [
             "coalesce(:active, p.title)",

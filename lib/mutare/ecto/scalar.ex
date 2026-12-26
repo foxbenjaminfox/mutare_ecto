@@ -93,12 +93,15 @@ defmodule Mutare.Ecto.Scalar do
   #     has no `select: ^override` drop.
   #
   # Ecto also gives lists and atoms special meaning at clause boundaries. A filter root
-  # dispatches pins and lists separately. A select list containing atoms denotes fields,
+  # dispatches pins and lists separately, and a join's `on:` reads a written `nil` as no
+  # condition at all (`on: true`, with a compiler warning) where a woven one is SQL's NULL. A select list containing atoms denotes fields,
   # as does an atom in an ordering or partition. A row IN list needs uniform quoted types,
   # which dropping one row member's `coalesce` may change from :any to a concrete type.
   @comparisons [:==, :!=, :<, :>, :<=, :>=]
 
-  defp fits?(x, :predicate), do: Condition.shape(x) == {:predicate, :expression}
+  defp fits?(x, :predicate),
+    do: Condition.shape(x) == {:predicate, :expression} and not nil_literal?(x)
+
   defp fits?(_x, :row_member), do: false
   defp fits?(x, :select_list), do: not (pin?(x) or is_atom(Mutare.AST.unwrap_literal(x)))
   defp fits?(x, {comparison, 2, _index}) when comparison in @comparisons, do: not nil_literal?(x)
