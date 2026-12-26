@@ -495,6 +495,17 @@ Unobserved, it misscores only the upstream mutants of that one query (a mutant e
 natively, under the `OR TRUE`, may be killed). The third option is the one to take if the
 pattern turns up.
 
+### A piped pinned bound, overridden after an instrumented static chain
+
+The pipe cousin of the entry above, and out of reach for the same reason. Natively
+`from(p in Post, where: p.views > 10) |> limit(^a) |> limit(5)` is a static chain, in which
+Ecto replaces the first limit at compile time and never evaluates `a`. Instrumenting the
+`from` makes the stages after it runtime, and `a` is evaluated, at baseline too (checked:
+with an `a` that raises, the native query builds and the instrumented one raises). The
+keyword spelling is handled (`Mutare.Ecto.StaticCondition.from_receiver/3`); a pipe rooted at
+a schema or a variable evaluates the pin natively as well. It matters only where evaluating
+the overridden pin raises or has an effect.
+
 ### Stage drops: a dependency break is not told from a weakened query
 
 `Mutare.Ecto.ClauseDrop` emits both kinds under one family (its moduledoc has the taxonomy, and
@@ -529,6 +540,27 @@ ladder, so an entry kept for a second repo's calls still records the ladder's mu
 family of its own for the Repo-call swap would separate them, at the cost of renaming a
 family users already name in `families:` and `# mutare:ignore`. Not taken: `repo: [A, B]`
 in one entry covers both repos, and the split buys only a report name.
+
+### A `select` field a later `select_merge` overwrites is still mutated
+
+In `select: %{n: p.views + 1}, select_merge: %{n: p.id}` Ecto merges the two maps at compile
+time and the first `n` never reaches the query, so `p.views + 1` → `p.views - 1` is
+equivalent. `Mutare.Ecto.Query` walks both values. The prune would be the projection
+analogue of `Mutare.Ecto.AST.FromCall.effective_clause?/2`, sound only where both values are
+map literals with written keys (a pin, a struct or a computed key on either side decides the
+merge at runtime). Not taken: the pattern overwrites a key in the `from` that wrote it.
+
+### A projection alias a fragment reads is not seen under EXISTS
+
+Outside a `where`, Ecto names a subquery's map-keyed projection (`select: %{bucket: …}`
+renders `AS "bucket"`), and SQLite lets the subquery's own `fragment("bucket > 0")` read
+that name. `Mutare.Ecto.Subquery` takes a projection to define an alias only through a
+`selected_as/2`, a fragment, a pin or a call Ecto may be expanding (`may_define_alias?/1`), so
+`having: exists(from p in Post, select: %{bucket: p.id - p.id}, where: fragment("bucket > 0"))`
+gets no arithmetic mutant, though `-` → `+` changes the result on SQLite (no users against
+all six on the fixtures). In an outer `where` the projection is not aliased and the
+fragment fails natively. A missed mutant, not a wrong one. A candidate rule: a map key
+defines an alias too, except where the wrapper stands in an outer `where`.
 
 ### Pins outside a condition are not sub-contracted
 
