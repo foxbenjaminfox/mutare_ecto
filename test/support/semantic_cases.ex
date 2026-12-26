@@ -2549,9 +2549,9 @@ defmodule Mutare.Ecto.SemanticCases do
         # the row); the `:raise` mutant lets the conflict raise. Asserting *that the call raises* — not a
         # specific exception type — keeps the test stable across the matrix's ecto_sqlite3 versions while
         # still proving the swapped atom reached the engine. The email is parameterized so the mutant can
-        # be driven down both paths: the swap to `:raise` must *drop* the `conflict_target:` pair (Ecto
+        # be driven down both paths: the swap to `:raise` must leave *no* conflict target in force (Ecto
         # forbids the combination with an `ArgumentError` in the planner), so a non-conflicting insert
-        # under the mutant must still succeed — under the pre-drop bug it raised on every insert, making
+        # under the mutant must still succeed — with a target in force it raises on every insert, making
         # the raise assertion below pass without the swapped atom ever reaching the engine.
         @skip_upsert """
         defmodule W do
@@ -2580,12 +2580,49 @@ defmodule Mutare.Ecto.SemanticCases do
           assert {:ok, _} = H.activate(0, fn -> mod.upsert("a@x") end)
           assert account_name() == "Original"
 
-          # Mutant (:raise), no conflict: the insert still succeeds — the `conflict_target:` pair was
-          # dropped with the swap, so the mutant crashes on the conflict path only, not on every insert.
+          # Mutant (:raise), no conflict: the insert still succeeds — the swap replaced the
+          # `conflict_target:` pair by `[]`, so the mutant crashes on the conflict path only.
           reset_accounts!()
           assert {:ok, _} = H.activate(flip, fn -> mod.upsert("b@x") end)
 
           # Mutant (:raise), conflict: the engine's unique violation surfaces; the row is untouched.
+          reset_accounts!()
+          assert raises?(fn -> H.activate(flip, fn -> mod.upsert("a@x") end) end)
+          assert account_name() == "Original"
+        end
+      end
+
+      describe "on_conflict — `:nothing` → `:raise` under a target the call does not write" do
+        # A conflict target can reach the write from the changeset's `repo_opts` (or the Repo's
+        # `default_options/1`), which the call's options override. Removing a written pair would
+        # leave that target in force, and the `:raise` mutant would raise on every insert.
+        @inherited_upsert """
+        defmodule W do
+          alias MyApp.Account
+          alias #{inspect(@repo)}, as: Repo
+
+          def upsert(email) do
+            changeset = Ecto.Changeset.change(%Account{email: email, name: "New"})
+            Repo.insert(%{changeset | repo_opts: [conflict_target: :email]}, on_conflict: :nothing)
+          end
+        end
+        """
+
+        test "the :raise mutant raises on the conflict only" do
+          {mod, sites} =
+            H.compile(@inherited_upsert,
+              mutators: [{Mutare.Ecto, repo: @repo, families: [:on_conflict]}]
+            )
+
+          flip = site_id(sites, {~r/on_conflict: :nothing/, ~r/on_conflict: :raise/})
+
+          reset_accounts!()
+          assert {:ok, _} = H.activate(0, fn -> mod.upsert("a@x") end)
+          assert account_name() == "Original"
+
+          reset_accounts!()
+          assert {:ok, _} = H.activate(flip, fn -> mod.upsert("b@x") end)
+
           reset_accounts!()
           assert raises?(fn -> H.activate(flip, fn -> mod.upsert("a@x") end) end)
           assert account_name() == "Original"

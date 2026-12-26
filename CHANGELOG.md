@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   schema struct, the dropped stage passed the struct on, and the next changeset function
   raised, so any test reaching the pipeline killed the mutant whether or not it checked the
   lock.
+- The `on_conflict: :nothing` → `:raise` mutant writes `conflict_target: []` in place of
+  removing a written target. Where the changeset's `repo_opts` or the Repo's
+  `default_options/1` supplied a target, the mutant raised on every insert, not only on a
+  conflict.
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1`, `put_query_prefix/2` and

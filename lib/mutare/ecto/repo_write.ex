@@ -74,12 +74,15 @@ defmodule Mutare.Ecto.RepoWrite do
       duplicate fails), and `:replace_all`→`:nothing` (overwrite-row → keep-old-row — kill with a
       test that asserts the conflicting row was actually overwritten). Every *target* (`:raise`,
       `:nothing`) is valid with no `conflict_target` on all dialects, so each swap is crash-free.
-      A swap **to `:raise` also drops any written `conflict_target:` pair** — Ecto forbids the
-      combination (`ArgumentError`, ":conflict_target option is forbidden when :on_conflict is
-      :raise", raised in the planner before any SQL), so keeping the pair would turn the mutant
-      into an unconditional error (raising on *every* insert, conflict or not — a
-      trivially-killed non-mutant) instead of the intended crash-on-conflict. A swap to
-      `:nothing` keeps the pair: `:nothing` accepts a target, which restricts the conflicts handled —
+      A swap **to `:raise` also sets the target to none** (`on_conflict: :raise,
+      conflict_target: []`, in place of any written `conflict_target:` pair) — Ecto forbids
+      `:raise` with a target (`ArgumentError`, ":conflict_target option is forbidden when
+      :on_conflict is :raise", raised before any SQL), so a target left in force would turn
+      the mutant into an unconditional error (raising on *every* insert, conflict or not — a
+      trivially-killed non-mutant) instead of the intended crash-on-conflict. The pair is
+      written out, not just removed, because a target may also come from the changeset's
+      `repo_opts` or the Repo's `default_options/1`, which the call's own options override. A
+      swap to `:nothing` keeps the pair: `:nothing` accepts a target, which restricts the conflicts handled —
       `ON CONFLICT (email) DO NOTHING` skips only conflicts on the named constraint while a
       conflict on any other unique constraint raises in mutant and baseline alike, so preserving
       the specified conflict target preserves the semantics. `:replace_all` is a swap **source** only,
@@ -273,15 +276,19 @@ defmodule Mutare.Ecto.RepoWrite do
          to when not is_nil(to) <- @on_conflict_swaps[AST.atom_value(entry.value)] do
       options
       |> KeywordList.put_value(index, Mutare.AST.literal(to))
-      |> drop_forbidden_target(to)
+      |> clear_forbidden_target(to)
       |> KeywordList.to_ast()
     end
   end
 
-  # `:raise` forbids a `conflict_target:` (see the moduledoc), so the swap to it drops the pair
-  # whatever its value shape; `:nothing` keeps the author's arbiter.
-  defp drop_forbidden_target(options, :raise),
-    do: KeywordList.reject_key(options, :conflict_target)
+  # `:raise` forbids a conflict target (see the moduledoc), so the swap to it replaces every
+  # written pair, whatever its value shape, with the one that names none; `:nothing` keeps
+  # the author's arbiter.
+  defp clear_forbidden_target(options, :raise) do
+    options
+    |> KeywordList.reject_key(:conflict_target)
+    |> KeywordList.append(:conflict_target, Mutare.AST.literal([]))
+  end
 
-  defp drop_forbidden_target(options, _to), do: options
+  defp clear_forbidden_target(options, _to), do: options
 end

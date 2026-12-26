@@ -221,7 +221,7 @@ defmodule Mutare.Ecto.RepoWriteTest do
   end
 
   describe ":on_conflict — :nothing → :raise" do
-    test "flips an explicit on_conflict: :nothing, dropping the now-forbidden conflict_target" do
+    test "flips an explicit on_conflict: :nothing, naming no target in place of the written one" do
       src = """
       defmodule Accounts do
         alias MyApp.Repo
@@ -234,10 +234,11 @@ defmodule Mutare.Ecto.RepoWriteTest do
       assert [{original, mutated}] = ecto_diffs(src, on_conflict())
       assert original =~ "on_conflict: :nothing"
       assert mutated =~ "on_conflict: :raise"
-      # `:raise` forbids a `conflict_target:` (Ecto raises `ArgumentError` on the combination
-      # before any SQL), so the pair rides along only in the original — keeping it would make the
+      # `:raise` forbids a conflict target (Ecto raises `ArgumentError` on the combination
+      # before any SQL), so the written one is replaced by `[]` — keeping it would make the
       # mutant crash on *every* insert instead of on the conflict path.
-      refute mutated =~ "conflict_target"
+      assert mutated =~ "on_conflict: :raise, conflict_target: []"
+      refute mutated =~ ":email"
       # …while an unrelated opt survives the rebuild untouched.
       assert mutated =~ "returning: true"
       # The changeset stays the *first* argument — the rebuild reassembles `init ++ [swapped]`,
@@ -301,7 +302,7 @@ defmodule Mutare.Ecto.RepoWriteTest do
       assert mutated =~ ~s(insert_all("users", rows,)
     end
 
-    test "the conflict_target drop is value-shape-agnostic (a list target on insert_all)" do
+    test "the target is cleared whatever its value's shape (a list target on insert_all)" do
       src = """
       defmodule Accounts do
         alias MyApp.Repo
@@ -313,8 +314,28 @@ defmodule Mutare.Ecto.RepoWriteTest do
       """
 
       assert [{_o, mutated}] = ecto_diffs(src, on_conflict())
-      assert mutated =~ "on_conflict: :raise"
-      refute mutated =~ "conflict_target"
+      assert mutated =~ ~s|rows, on_conflict: :raise, conflict_target: [])|
+    end
+
+    test "names no target where none is written, and once where two are" do
+      # A target may also come from the changeset's `repo_opts` or the Repo's defaults, which
+      # only a pair written at the call overrides.
+      for {options, mutated_options} <- [
+            {"on_conflict: :nothing", "on_conflict: :raise, conflict_target: []"},
+            {"conflict_target: :email, on_conflict: :nothing, conflict_target: :name",
+             "on_conflict: :raise, conflict_target: []"}
+          ] do
+        src = """
+        defmodule Accounts do
+          alias MyApp.Repo
+          def upsert(cs), do: Repo.insert(cs, #{options})
+        end
+        """
+
+        assert [{_o, mutated}] = ecto_diffs(src, on_conflict())
+        assert mutated == "Repo.insert(cs, #{mutated_options})"
+        assert_compiles(src, on_conflict())
+      end
     end
 
     test "swaps each source to exactly one distinct target (no reverse/extra mutants)" do
@@ -344,8 +365,7 @@ defmodule Mutare.Ecto.RepoWriteTest do
 
       assert [{original, mutated}] = ecto_diffs(src, on_conflict())
       assert original =~ "on_conflict: :nothing"
-      assert mutated =~ "on_conflict: :raise"
-      refute mutated =~ "conflict_target"
+      assert mutated =~ "on_conflict: :raise, conflict_target: []"
       assert_compiles(src, on_conflict())
     end
 

@@ -1,8 +1,8 @@
 defmodule Mutare.Ecto.AST.KeywordList do
   @moduledoc false
   # A normalized keyword/clause list that preserves each key node and the list's Sourceror wrapper.
-  # Every edit (`put_value/3`, `put_key/3`, `delete_at/2`, `reject_key/2`, `take/2`) returns a new
-  # list, so edits compose; `to_ast/1` renders the result.
+  # Every edit (`put_value/3`, `put_key/3`, `delete_at/2`, `reject_key/2`, `take/2`, `append/3`)
+  # returns a new list, so edits compose; `to_ast/1` renders the result.
 
   alias Mutare.Ecto.AST
 
@@ -96,6 +96,13 @@ defmodule Mutare.Ecto.AST.KeywordList do
   @spec reject_key(t(), atom()) :: t()
   def reject_key(%__MODULE__{entries: entries} = list, key),
     do: %__MODULE__{list | entries: Enum.reject(entries, &(&1.key == key))}
+
+  @doc "The list with a `key: value` entry after its last — same wrapper, a fresh key node."
+  @spec append(t(), atom(), Macro.t()) :: t()
+  def append(%__MODULE__{entries: entries} = list, key, value) do
+    entry = %Entry{key: key, key_node: Mutare.AST.keyword_key(key), value: value}
+    %__MODULE__{list | entries: entries ++ [entry]}
+  end
 
   @doc "The list with the entry at `index` re-keyed `key` (a fresh key node; the value kept)."
   @spec put_key(t(), non_neg_integer(), atom()) :: t()
