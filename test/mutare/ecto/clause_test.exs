@@ -324,7 +324,7 @@ defmodule Mutare.Ecto.ClauseTest do
     test "the RIGHT-JOIN targets are dialect-gated, exactly as the `from` key swap's are" do
       for {qualifier, portable, gated} <- [
             {":left", [":inner"], [":inner", ":right"]},
-            {":right", [], [":left"]},
+            {":right", [":inner"], [":inner", ":left"]},
             {":full", [":left"], [":left", ":right"]}
           ] do
         src = """

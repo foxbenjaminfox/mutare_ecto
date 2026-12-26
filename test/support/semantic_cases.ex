@@ -2143,6 +2143,33 @@ defmodule Mutare.Ecto.SemanticCases do
         end
       end
 
+      describe "JoinType — right → inner (whole-`from`, narrowing)" do
+        # The mirror of left → inner: a RIGHT join keeps the four post-less users, and the INNER
+        # mutant drops them. The author wrote the RIGHT join, so the mutant needs no dialect;
+        # the guard is for the baseline, which a SQLite below 3.39 (the release that brought
+        # both RIGHT and FULL JOIN) cannot run.
+        test "the inner-join mutant drops the unmatched rows the right join keeps" do
+          if H.full_join_supported?(@repo) do
+            {mod, sites} =
+              build("""
+              defmodule Q do
+                import Ecto.Query
+                alias MyApp.{Post, User}
+                def q do
+                  from p in Post, right_join: u in User, on: u.id == p.user_id, select: {p.id, u.id}
+                end
+              end
+              """)
+
+            {baseline, mutant} =
+              observe_ids(mod, sites, {~r/right_join:/, ~r/inner_join:/})
+
+            assert baseline == [{1, 1}, {2, 2}, {nil, 3}, {nil, 4}, {nil, 5}, {nil, 6}]
+            assert mutant == [{1, 1}, {2, 2}]
+          end
+        end
+      end
+
       describe "JoinType — left → right (dialect-only, Postgres/MySQL)" do
         # `dialects: [:postgres]` enables the swap; the runtime guard chooses the engine.
         # LEFT preserves the posts (including orphan P3); RIGHT preserves the users

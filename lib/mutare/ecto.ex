@@ -63,7 +63,7 @@ defmodule Mutare.Ecto do
 
     * `dialects:` — gate dialect-specific mutations (default `[]`, the portable core). `:postgres`
       enables `like`↔`ilike`; `:postgres`/`:mysql` enable the `LEFT`↔`RIGHT` join swap (SQLite
-      lacks `RIGHT JOIN`).
+      lacks `RIGHT JOIN` before 3.39).
 
     * `as:` — rename the recorded family (a core convention; `:as` is consumed by Mutare and never
       reaches the plugin). List the plugin twice with different `families:`/`as:` to split the

@@ -16,11 +16,11 @@ defmodule Mutare.Ecto.JoinTypeTest do
   test "the flips narrow, or turn sideways — never widen" do
     assert JoinType.targets(:left, @portable) == [:inner]
     assert JoinType.targets(:full, @portable) == [:left]
-    assert JoinType.targets(:right, @portable) == []
+    assert JoinType.targets(:right, @portable) == [:inner]
 
     assert JoinType.targets(:left, @right_capable) == [:inner, :right]
     assert JoinType.targets(:full, @right_capable) == [:left, :right]
-    assert JoinType.targets(:right, @right_capable) == [:left]
+    assert JoinType.targets(:right, @right_capable) == [:inner, :left]
 
     for qualifier <- @never_a_source, config <- [@portable, @right_capable] do
       assert JoinType.targets(qualifier, config) == []

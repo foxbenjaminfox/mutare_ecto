@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `(&2)`, and is now shown as the function the capture stands for
   (`fn _, arg2 -> arg2 end`).
 
+### Added
+
+- `join_type` narrows a right join to an inner one (`right_join:` → `inner_join:`,
+  `join(q, :right, …)` → `join(q, :inner, …)`), as it does a left join. It needs no
+  `dialects:` entry, since the mutant writes no join kind the query lacks.
+
 ### Fixed
 
 - The setup examples in the README and the module docs name Mutare's built-ins `:builtins`.

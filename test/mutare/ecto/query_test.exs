@@ -531,10 +531,8 @@ defmodule Mutare.Ecto.QueryTest do
     end
 
     test "an explicit right_join/full_join clause with no dialect configured still narrows via the portable leg" do
-      # `full_join` always narrows to `left_join` (portable, no gate); `right_join` has no
-      # ungated narrowing target of its own (only `left_join`↔`right_join`, dialect-gated), so it
-      # yields no mutant without a dialect. `Map.get(flips, key, [])` must default to `[]` (no
-      # target), not `nil` (which would raise iterating `for to <- nil`).
+      # `full_join` always narrows to `left_join`, and `right_join` to `inner_join` (portable,
+      # no gate); the sideways `right_join`→`left_join` is dialect-gated with its mirror.
       full =
         ecto_diffs(
           """
@@ -564,7 +562,8 @@ defmodule Mutare.Ecto.QueryTest do
           mutators: [{Mutare.Ecto, repo: MyApp.Repo, families: [:join_type]}]
         )
 
-      assert right == [], "expected no join_type mutant for right_join with no dialect configured"
+      assert [{_original, mutated}] = right
+      assert mutated =~ "inner_join:"
     end
   end
 

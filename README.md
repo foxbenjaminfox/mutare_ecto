@@ -119,7 +119,7 @@ name, never a literal that is the name.
 | `ordering` | `order_by: [asc: u.name]` → `[desc: u.name]` |
 | `ordering_nulls` | `:asc_nulls_first` → `:asc_nulls_last` |
 | `bound` | `limit: 10` → `9` / `11`, or drop the `limit`/`offset` |
-| `join_type` | `left_join:` → `inner_join:`, `full_join:` → `left_join:`/`right_join:`; likewise `join(q, :left, …)` → `join(q, :inner, …)` (narrows cardinality) |
+| `join_type` | `left_join:`/`right_join:` → `inner_join:`, `full_join:` → `left_join:`/`right_join:`; likewise `join(q, :left, …)` → `join(q, :inner, …)` (narrows cardinality) |
 | `combination` | `intersect` ↔ `except`, `intersect_all` ↔ `except_all` (`union` is left alone) |
 | `aggregate` | `sum(u.x)` ↔ `avg(u.x)`, `min` ↔ `max` (in `select`/`order_by`/`having`, or `Repo.aggregate`) |
 | `clause_drop` | drop a clause that is neither a filter nor a bound — a pipe stage (`q \|> group_by(…)`, `\|> select(…)`, `\|> join(…)`, … → `q`) or a `from` key (`group_by:`, `distinct:`, `preload:`, …); never `order_by`: an unordered result has no defined order to test |
@@ -233,7 +233,7 @@ Each `{Mutare.Ecto, …}` entry takes:
   sites ignored does not change how a condition is delivered.
 - **`dialects:`** — enable mutations that aren't portable across all adapters. The default `[]` is
   the portable core (safe on SQLite, Postgres, MySQL alike). `:postgres` adds `like`↔`ilike`;
-  `:postgres`/`:mysql` add the `LEFT`↔`RIGHT` join swap (SQLite has no `RIGHT JOIN`).
+  `:postgres`/`:mysql` add the `LEFT`↔`RIGHT` join swap (SQLite has no `RIGHT JOIN` before 3.39).
 - **`as:`** — rename the family in the report. List the plugin more than once with different
   `families:`/`as:` to report a sub-family under its own name, or different `repo:`/`as:` to report
   each repo's mutants separately (a single `repo: [A, B]` entry reports both as `ecto`). Every

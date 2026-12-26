@@ -13,14 +13,14 @@ defmodule Mutare.Ecto.JoinType do
   # Which flips exist — narrowing only, plus the sideways `left`↔`right` — is a policy with one
   # home, `Mutare.Ecto.Query`'s moduledoc (history in NOTES "JoinType: narrowing only, no
   # introducing swaps"). The gate is about the **target** kind's portability: `left`↔`right`
-  # and `full`→`right` need `RIGHT JOIN` (`@right_join_dialects` — SQLite lacks it);
-  # `left`→`inner` and `full`→`left` need no gate.
+  # and `full`→`right` need `RIGHT JOIN` (`@right_join_dialects` — SQLite lacks it before
+  # 3.39); `left`→`inner`, `right`→`inner` and `full`→`left` need no gate.
 
   alias Mutare.Ecto.Config
 
   @behaviour Mutare.Ecto.Vocabulary
 
-  @portable_flips %{left: [:inner], full: [:left]}
+  @portable_flips %{left: [:inner], right: [:inner], full: [:left]}
   @right_join_flips %{left: [:right], right: [:left], full: [:right]}
   @right_join_dialects [:postgres, :mysql]
 

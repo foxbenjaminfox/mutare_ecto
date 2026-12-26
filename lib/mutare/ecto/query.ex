@@ -31,7 +31,8 @@ defmodule Mutare.Ecto.Query do
       Ecto keeps — drops, uncovering the previous; the overridden one never reaches the query,
       so its drop would be equivalent (`Mutare.Ecto.AST.FromCall.effective_clause?/2`).
     * **JoinType** — narrow a join's kind by rewriting its clause *key*: `left_join`→`inner_join`,
-      and `full_join`→`left_join`/`right_join` (plus `left_join`↔`right_join` sideways). "Does any
+      `right_join`→`inner_join`, and `full_join`→`left_join`/`right_join` (plus
+      `left_join`↔`right_join` sideways). "Does any
       test exercise the orphan row this join kind keeps that a narrower kind would drop?" An outer
       join is written *because* unmatched rows must survive, so seed data built for that reason is
       likely to already include an orphan for which the narrower kind returns different rows —
@@ -39,9 +40,10 @@ defmodule Mutare.Ecto.Query do
       offered: it widens a join the author picked precisely to *exclude* unmatched rows, and
       absent a reason to test for an orphan that shouldn't matter, the widened query usually
       returns identical rows — an equivalent mutant more often than a killable one. The
-      `left_join`↔`right_join` swap and `full_join`→`left_join` are portable (every adapter
-      supports `INNER`/`LEFT`); `full_join`→`right_join` and the `RIGHT` leg of `left_join`↔
-      `right_join` are **dialect-gated** (`:postgres`/`:mysql` — SQLite lacks `RIGHT JOIN`).
+      narrowings to `inner_join` and `full_join`→`left_join` are portable (every adapter
+      supports `INNER`/`LEFT`); `full_join`→`right_join` and `left_join`↔`right_join`, which
+      write a `RIGHT JOIN` the author may not have, are **dialect-gated** (`:postgres`/`:mysql`
+      — SQLite lacks `RIGHT JOIN` before 3.39).
       The flips are the shared `Mutare.Ecto.JoinType` catalog's, keyed by join qualifier, which
       `Mutare.Ecto.Clause` applies to a standalone `join(q, :left, …)` under this same policy.
     * **Combination** — swap a set-operation clause's *key*: `intersect:`↔`except:` and
@@ -236,7 +238,7 @@ defmodule Mutare.Ecto.Query do
 
   defp dropped_indices(_clauses, _entry, index), do: [index]
 
-  # Swap each join clause's *kind* by rewriting its key (`left_join`→`inner_join`,
+  # Swap each join clause's *kind* by rewriting its key (`left_join`/`right_join`→`inner_join`,
   # `full_join`→`left_join`/`right_join`, and `left_join`↔`right_join` under a `RIGHT`-capable
   # dialect), keeping the join's value (`c in assoc(p, :x)`). The flips are the shared
   # `Mutare.Ecto.JoinType` catalog's, keyed by qualifier: a key that spells none (`join:`,
