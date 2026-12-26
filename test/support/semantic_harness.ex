@@ -71,9 +71,16 @@ defmodule Mutare.Ecto.SemanticHarness do
   immediately — no forced rebuild. Off by default: the suite runs SQLite-only unless asked.
   """
   @spec postgres_enabled?() :: boolean()
-  def postgres_enabled? do
-    String.downcase(System.get_env("MUTARE_TEST_POSTGRES", "")) in ["1", "true", "yes", "on"]
-  end
+  def postgres_enabled?, do: flag?("MUTARE_TEST_POSTGRES")
+
+  @doc """
+  Whether the environment switch `name` is on: set to `1`, `true`, `yes` or `on`, in any case.
+
+  Every opt-in switch of the suite and the probe reads through here, so `PROBE_PG=0` is off as
+  `MUTARE_TEST_POSTGRES=0` is.
+  """
+  @spec flag?(String.t()) :: boolean()
+  def flag?(name), do: String.downcase(System.get_env(name, "")) in ["1", "true", "yes", "on"]
 
   @doc """
   Bring up `repo` for the semantic suite and seed the read-only fixtures.
@@ -117,6 +124,7 @@ defmodule Mutare.Ecto.SemanticHarness do
         log: false,
         stacktrace: true
       ],
+      fn _repo -> :ok end,
       fn -> Enum.each(db_files, &File.rm/1) end
     )
   end
@@ -130,6 +138,14 @@ defmodule Mutare.Ecto.SemanticHarness do
   # generous queue/checkout timeouts absorb that startup contention. `storage_up/1` is best-effort so
   # a locally-missing database is created on the fly, while in CI the service has already provisioned
   # it (an `:already_up` is expected and ignored). Table (re)creation is `MyApp.Seed.populate!/1`'s job.
+  #
+  # `PGDATABASE` is a variable a developer may have exported for other work, and the seed drops
+  # and recreates tables named `users` and `posts`. So the fixtures live in a schema of the
+  # harness's own: every connection's `search_path` is that schema alone, which is where an
+  # unqualified `DROP TABLE` or `CREATE TABLE` then resolves, and `claim_schema!/1` checks that
+  # before the seed runs. The seed can replace only what an earlier run of this harness left there.
+  @postgres_schema "mutare_ecto_fixtures"
+
   @spec start_postgres!(module()) :: :ok
   defp start_postgres!(repo) do
     config = [
@@ -138,6 +154,7 @@ defmodule Mutare.Ecto.SemanticHarness do
       hostname: System.get_env("PGHOST", "localhost"),
       port: String.to_integer(System.get_env("PGPORT", "5432")),
       database: System.get_env("PGDATABASE", "mutare_ecto_test"),
+      parameters: [search_path: @postgres_schema],
       pool_size: 2,
       queue_target: 1_000,
       queue_interval: 5_000,
@@ -147,18 +164,31 @@ defmodule Mutare.Ecto.SemanticHarness do
     ]
 
     _ = repo.__adapter__().storage_up(config)
-    boot!(repo, config, fn -> :ok end)
+    boot!(repo, config, &claim_schema!/1, fn -> :ok end)
   end
 
-  # Shared boot: install `config`, start + seed `repo`, and register teardown that restores the prior
-  # `Application` env exactly (capturing it *before* the `put_env` mutates process-global state) and
-  # runs `cleanup` (engine-specific file removal, or a no-op).
-  @spec boot!(module(), keyword(), (-> any())) :: :ok
-  defp boot!(repo, config, cleanup) do
+  # Creates the fixture schema and crashes unless it is the one unqualified names resolve in
+  # (`current_schema()` is the first schema of the search path that exists).
+  defp claim_schema!(repo) do
+    Ecto.Adapters.SQL.query!(repo, "CREATE SCHEMA IF NOT EXISTS #{@postgres_schema}", [])
+
+    %{rows: [[@postgres_schema]]} =
+      Ecto.Adapters.SQL.query!(repo, "SELECT current_schema()::text", [])
+
+    :ok
+  end
+
+  # Shared boot: install `config`, start `repo`, run `prepare` on it (what the engine needs before
+  # any fixture DDL), seed it, and register teardown that restores the prior `Application` env
+  # exactly (capturing it *before* the `put_env` mutates process-global state) and runs `cleanup`
+  # (engine-specific file removal, or a no-op).
+  @spec boot!(module(), keyword(), (module() -> any()), (-> any())) :: :ok
+  defp boot!(repo, config, prepare, cleanup) do
     prior_env = Application.fetch_env(:mutare_ecto, repo)
     Application.put_env(:mutare_ecto, repo, config)
 
     ExUnit.Callbacks.start_supervised!(repo)
+    prepare.(repo)
     MyApp.Seed.populate!(repo)
 
     ExUnit.Callbacks.on_exit(fn ->

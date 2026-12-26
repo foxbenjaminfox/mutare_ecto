@@ -51,7 +51,8 @@ also boots a Repo, but defines no test unless `PROBE_FIX` is set.
   so flipping the var takes effect immediately, no forced rebuild.
 - Postgres connection config comes from the standard `PG*` env vars
   (`PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE`, with local defaults; the harness
-  `storage_up`s the database if missing).
+  `storage_up`s the database if missing). The fixture tables live in a schema of the harness's
+  own (`mutare_ecto_fixtures`), so the seed's drops cannot reach a table of the database's.
 - CI runs Postgres on the whole **`ecto` version matrix** (every supported Ecto line), so any
   change in Ecto's Postgres-only handling is caught; the elixir/otp `test` sweep stays
   SQLite-only (the non-semantic tests never touch a DB).
