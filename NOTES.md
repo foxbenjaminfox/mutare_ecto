@@ -403,7 +403,7 @@ aliases (`Mutare.CallRouting.Call.resolved_module/2`), and a pair on a column of
 the primitives whose `cast/1` keeps a dumpable literal stays raw. The classifier follows
 the first source through nested and piped query stages, through the `Ecto.Query` functions
 that keep a query's source (`exclude/2`, `first`, `last`, `reverse_order/1`,
-`put_query_prefix/2`), and through a `subquery` whose argument names a schema. A source the
+`put_query_prefix/2`, `recursive_ctes/2`), and through a `subquery` whose argument names a schema. A source the
 plugin cannot read (a variable, a module attribute, a helper call, `with_named_binding/3`, a
 subquery over a query, an `assoc/2` join) is still interpolated: leaving every such
 pair unmutated would lose `active: true → false` in nearly every piped query.

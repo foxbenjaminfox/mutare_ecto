@@ -393,7 +393,8 @@ defmodule Mutare.Ecto.Host.Routing do
     last: 1,
     last: 2,
     reverse_order: 1,
-    put_query_prefix: 2
+    put_query_prefix: 2,
+    recursive_ctes: 2
   ]
 
   defp threaded_types({:., _, [module, name]}, args, resolve) when is_atom(name) do
