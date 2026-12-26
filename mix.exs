@@ -77,7 +77,7 @@ defmodule Mutare.Ecto.MixProject do
 
   defp deps do
     [
-      {:mutare, "~> 0.6.2"}
+      {:mutare, "~> 0.6.3"}
       | ecto_deps() ++
           [
             # Static-analysis tooling: lints (credo) and type/discrepancy checks (dialyxir,

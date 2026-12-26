@@ -77,9 +77,9 @@ analyzes `lib/`, not the test-only fixtures.
 
 ## The `mutare` dependency and the `../mutare` checkout
 
-`mix.exs` targets `{:mutare, "~> 0.6.2"}`, with direct-call pipe delivery, public region
-resolution (`Mutare.Analyze.resolve/2`), core-owned rerouting of rebuilt calls, and
-`__MODULE__` resolution in a routed call's arguments.
+`mix.exs` targets `{:mutare, "~> 0.6.3"}`, with direct-call pipe delivery, public region
+resolution (`Mutare.Analyze.resolve/2`), core-owned rerouting of rebuilt calls,
+`__MODULE__` resolution in a routed call's arguments, and `context.earlier_instances`.
 The lockfile pins the published core package.
 The sibling `../mutare` checkout is where to read core callback contracts. To develop against
 unreleased core, temporarily use `{:mutare, path: "../mutare"}` and restore the published
@@ -100,7 +100,9 @@ Core seams that have gone that route after such a decision:
 - `Mutare.AST.numeric_alternatives/3`, the off-by-one/zero table the literal arms share with core;
 - `Mutare.CallRouting.Call.resolved_module/2`, a classifier's read of a module name in the
   call's arguments through the call site's aliases and the module `__MODULE__` names there (the
-  keyword-pair column types).
+  keyword-pair column types);
+- `context.earlier_instances`, the entries of the plugin listed before the one being called,
+  which the first-entry rule reads (`Mutare.Ecto.Config`).
 
 Core's public test surface for plugins is `Mutare.Test`, wrapped here by
 `Mutare.Ecto.TestSupport` (threads the plugin's default mutators, forwards every other option).

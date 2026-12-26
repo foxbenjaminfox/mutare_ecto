@@ -77,9 +77,7 @@ defmodule Mutare.Ecto do
       the first entry's; a Repo call (the `Repo.aggregate` swap, `:persistence`, `:on_conflict`)
       goes to the first entry that selects its family and names its Repo. The rule reads what
       an entry selects, not what it produces: a later entry's `dialects:` adds nothing to a
-      family an earlier entry selects. Dividing a plain call's mutants (a `first`/`last` swap,
-      a Repo call two entries both name) needs a Mutare newer than 0.6.2, which records them
-      once per selecting entry.
+      family an earlier entry selects.
 
   **Structural positions held back from core's families.** Listing the plugin also *suppresses* a
   little noise elsewhere: `call_routes/0` routes the action atom of `Ecto.Changeset.apply_action/2`

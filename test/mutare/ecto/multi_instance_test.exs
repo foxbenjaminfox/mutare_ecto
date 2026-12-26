@@ -208,7 +208,6 @@ defmodule Mutare.Ecto.MultiInstanceTest do
       assert names(@surface, split, "inner_join") == [:ecto]
     end
 
-    @tag needs_core: :earlier_instances
     test "a plain call's mutants are divided too" do
       split = [
         {Mutare.Ecto, repo: MyApp.Repo, families: [:persistence], as: :writes},
@@ -226,7 +225,6 @@ defmodule Mutare.Ecto.MultiInstanceTest do
       assert names(@plain, overlapping, "") == [:a]
     end
 
-    @tag needs_core: :earlier_instances
     test "an entry written twice records its mutants once" do
       twice = [{Mutare.Ecto, repo: @both}, {Mutare.Ecto, repo: @both}]
 

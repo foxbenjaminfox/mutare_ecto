@@ -133,7 +133,7 @@ defmodule Mutare.Ecto.TestSupport do
   def context(opts \\ []) do
     {specs, config_opts} = Keyword.pop(opts, :mutators, [])
     config = Mutare.Ecto.Config.parse!(Keyword.put_new(config_opts, :repo, @repo))
-    Mutare.Ecto.Context.new(%{config: config, mutators: specs})
+    Mutare.Ecto.Context.new(%{config: config, mutators: specs, earlier_instances: []})
   end
 
   @doc """

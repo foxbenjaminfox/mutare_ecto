@@ -530,17 +530,6 @@ none taken:
     could exclude them. Rejected for now: the filtering join is among the family's most useful
     mutants, and excluding by stage name discards it along with the breaks.
 
-### The first-entry rule on Mutare 0.6.2: a plain call's mutants are not divided
-
-`Mutare.Ecto.Context` reads the entries before this one from core's
-`context.earlier_instances`, which the core release after 0.6.2 adds. Under 0.6.2 it finds
-them in `context.mutators`, by this entry's name and configuration, and core gives a plain
-call no `:mutators`: a `first`/`last` swap, and a Repo call two entries both select and name,
-are recorded by each such entry. Two tests in `multi_instance_test.exs` are tagged
-`needs_core: :earlier_instances` and excluded there (`test_helper.exs` asks core). When the
-requirement moves past 0.6.2: delete `Context.earlier/1`'s `:mutators` clause, the probe and
-the tags, and the README and moduledoc sentences that name 0.6.2.
-
 ### A `select` field a later `select_merge` overwrites is still mutated
 
 In `select: %{n: p.views + 1}, select_merge: %{n: p.id}` Ecto merges the two maps at compile
@@ -667,8 +656,11 @@ Now an entry yields what an earlier entry takes (`Mutare.Ecto.Config.taken?/3`).
   carries the Repo (`Tag.on_repo/2`) and the rule runs where a tag becomes a mutation
   (`Tag.to_mutations/2`), which is the only function that makes one.
 - *Which entries come earlier* is core's to say: `:as` names are not unique and two entries
-  may be equal in every field, so an entry cannot find itself in the spec list. Core now
-  passes `context.earlier_instances`, paired by position.
+  may be equal in every field, so an entry cannot find itself in the spec list. Core
+  passes `context.earlier_instances`, paired by position (Mutare 0.6.3). For the one commit
+  that still ran on 0.6.2, the plugin looked for itself in `context.mutators` by name and
+  configuration, which a plain call's context lacks, so `first`/`last` and same-Repo calls
+  stayed undivided there.
 
 ### `repo:` takes a list; `:as` only names
 

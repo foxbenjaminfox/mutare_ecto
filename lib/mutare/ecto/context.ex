@@ -17,10 +17,9 @@ defmodule Mutare.Ecto.Context do
   #   * `earlier` — the `%Config{}`s of the plugin's entries listed before the one being called
   #     (a `families:`/`as:` or `repo:`/`as:` split lists it more than once), in listed order;
   #     `[]` for the first, or the only, entry. What the first-entry rule reads
-  #     (`Mutare.Ecto.Config.taken?/3`). Core says which entries those are
-  #     (`context.earlier_instances`). Mutare 0.6.2 does not, and there `earlier/1` reads them
-  #     off `:mutators`, finding this entry by its name and configuration; a plain call's
-  #     context has no `:mutators` either, so there it names none.
+  #     (`Mutare.Ecto.Config.taken?/3`). Core says which entries those are, on every
+  #     callback context (`context.earlier_instances`), so it is required as `config` is: read
+  #     as `[]` when absent, an entry would record what an earlier one already has.
   #   * `core` — core's map itself, kept for the two places the plugin hands code back to core:
   #     the island sub-contract (`Mutare.Analyze.collect_expression/3` wants the callback
   #     context unchanged — it carries the enclosing call's lexical environment, in which core
@@ -52,16 +51,15 @@ defmodule Mutare.Ecto.Context do
 
   @doc """
   Unpack core's callback context into the plugin's `%Context{}` — the one reader of core's map.
-  Raises when the context lacks the `init/1`-parsed `:config` (or carries raw options there);
-  an absent `:mutators` reads as `[]` (an ordinary node offer), and so does an entry list core
-  did not give.
+  Raises when the context lacks the `init/1`-parsed `:config` (or carries raw options there) or
+  `:earlier_instances`; an absent `:mutators` reads as `[]` (an ordinary node offer).
   """
   @spec new(Mutare.Mutator.context()) :: t()
-  def new(%{config: %Config{} = config} = context) do
+  def new(%{config: %Config{} = config, earlier_instances: earlier} = context) do
     %__MODULE__{
       config: config,
       core: context,
-      earlier: earlier(context),
+      earlier: Enum.map(earlier, & &1.config),
       mutators: Map.get(context, :mutators, [])
     }
   end
@@ -69,20 +67,6 @@ defmodule Mutare.Ecto.Context do
   def new(other) do
     raise ArgumentError,
           "Mutare.Ecto.Context.new/1 expected core's callback context with the init/1-parsed " <>
-            ":config, got: #{inspect(other)}"
+            ":config and :earlier_instances, got: #{inspect(other)}"
   end
-
-  defp earlier(%{earlier_instances: specs}), do: Enum.map(specs, & &1.config)
-
-  # Mutare 0.6.2: the plugin's specs up to the first that is this entry.
-  defp earlier(%{mutators: specs, config: config} = context) do
-    name = Map.get(context, :name)
-
-    specs
-    |> Enum.filter(&(&1.module == Mutare.Ecto))
-    |> Enum.take_while(&(not (&1.name == name and &1.config == config)))
-    |> Enum.map(& &1.config)
-  end
-
-  defp earlier(_context), do: []
 end
