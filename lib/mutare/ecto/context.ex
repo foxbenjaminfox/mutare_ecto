@@ -1,6 +1,6 @@
 defmodule Mutare.Ecto.Context do
   @moduledoc false
-  # The plugin's own view of core's callback context (`t:Mutare.Mutator.context/0`) — the two
+  # The plugin's own view of core's callback context (`t:Mutare.Mutator.context/0`) — the
   # facts the plugin reads from it, unpacked **once** at each core → plugin boundary and threaded,
   # as this struct, to everything inside:
   #
@@ -14,6 +14,9 @@ defmodule Mutare.Ecto.Context do
   #     latter is the contract's reading of absence, not a fallback: the island sub-contract
   #     (`Mutare.Ecto.Island.subcontracted/4`) then relays nothing, correctly — there is no
   #     island core hasn't already reached.
+  #   * `name` — the report name of the spec being called (its `as:`, else `:ecto`), which with
+  #     `config` tells this instance from another in `mutators`
+  #     (`Mutare.Ecto.Island.subcontracted/4`'s one-relayer rule). `nil` where core gave none.
   #   * `core` — core's map itself, kept for the two places the plugin hands code back to core:
   #     the island sub-contract (`Mutare.Analyze.collect_expression/3` wants the callback
   #     context unchanged — it carries the enclosing call's lexical environment, in which core
@@ -34,11 +37,12 @@ defmodule Mutare.Ecto.Context do
   alias Mutare.Ecto.Config
 
   @enforce_keys [:config, :core]
-  defstruct [:config, :core, mutators: []]
+  defstruct [:config, :core, :name, mutators: []]
 
   @type t :: %__MODULE__{
           config: Config.t(),
           core: Mutare.Mutator.context(),
+          name: atom() | nil,
           mutators: [Mutare.Mutator.Spec.t()]
         }
 
@@ -49,7 +53,12 @@ defmodule Mutare.Ecto.Context do
   """
   @spec new(Mutare.Mutator.context()) :: t()
   def new(%{config: %Config{} = config} = context) do
-    %__MODULE__{config: config, core: context, mutators: Map.get(context, :mutators, [])}
+    %__MODULE__{
+      config: config,
+      core: context,
+      name: Map.get(context, :name),
+      mutators: Map.get(context, :mutators, [])
+    }
   end
 
   def new(other) do

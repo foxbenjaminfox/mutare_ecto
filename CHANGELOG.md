@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of reporting the equivalence-sensitive families under their own name listed them in both
   entries, so each of their mutants was recorded twice; the second entry now takes
   `{:default, except: sensitive}`.
+- Listing the plugin more than once (a `families:`/`as:` or `repo:`/`as:` split) no longer
+  records Mutare's built-in mutants of a pinned expression once per entry. In
+  `where: u.age > ^(min + 1)`, each built-in mutant of `min + 1` was recorded, and run, twice
+  under two entries.
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1`, `put_query_prefix/2` and

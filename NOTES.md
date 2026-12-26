@@ -513,6 +513,17 @@ none taken:
     could exclude them. Rejected for now: the filtering join is among the family's most useful
     mutants, and excluding by stage name discards it along with the breaks.
 
+### A `repo:` split records every query once per entry
+
+Two entries differing only in `repo:`/`as:` each record the mutants of every query and
+changeset, which belong to no repo; only the Repo-call producers read `repo:`. The moduledoc
+says so and tells the user to give each family to one entry, but that cannot separate the
+repos cleanly: `:aggregate` names both `Repo.aggregate`'s swap and the in-query aggregate
+ladder, so an entry kept for a second repo's calls still records the ladder's mutants. A
+family of its own for the Repo-call swap would separate them, at the cost of renaming a
+family users already name in `families:` and `# mutare:ignore`. Not taken: `repo: [A, B]`
+in one entry covers both repos, and the split buys only a report name.
+
 ### Pins outside a condition are not sub-contracted
 
 `Mutare.Ecto.Island` sub-contracts a pin's interior to core from the two places that own a
@@ -574,6 +585,21 @@ cannot drift apart the way a hand-written pair can. Deliberately still unreprodu
 guards on `insert_or_update` — see `Mutare.Ecto.RepoWrite`'s moduledoc. Proven in
 `repo_write_test.exs` and, against both engines, by the semantic suite's "the mutant's *failed*
 write is byte-for-byte the baseline's".
+
+### Islands: one instance relays under a split
+
+The island sub-contract hands a pin's interior to core over the run's full spec set, and a
+relayed mutant keeps its producer, so the relaying instance's `families:` never filters it.
+Core offers a condition to every instance of the plugin, and each relayed: under a
+`families:`/`as:` split, `where: u.age > ^(min + 1)` recorded core's `1` → `0` and `1` → `2`
+twice each, and ran both twice. The split's own test wrote its literal into the SQL, where the
+plugin's families own it, so it never saw a pin.
+
+Two fixes were weighed. Core could drop identical relays before allocating ids, by producer,
+source range and replacement; that is core's code, and the duplicate is the plugin's to not
+produce. Chosen instead: only the first of the plugin's specs in the set relays
+(`Mutare.Ecto.Island`), which each instance decides from its own name and configuration
+(`context.name`, now read by `Mutare.Ecto.Context`).
 
 ### `repo:` takes a list; `:as` only names
 

@@ -236,7 +236,10 @@ Each `{Mutare.Ecto, …}` entry takes:
   `:postgres`/`:mysql` add the `LEFT`↔`RIGHT` join swap (SQLite has no `RIGHT JOIN`).
 - **`as:`** — rename the family in the report. List the plugin more than once with different
   `families:`/`as:` to report a sub-family under its own name, or different `repo:`/`as:` to report
-  each repo's mutants separately (a single `repo: [A, B]` entry reports both as `ecto`).
+  each repo's mutants separately (a single `repo: [A, B]` entry reports both as `ecto`). Every
+  entry records the families it selects, so give each family to one entry. `repo:` decides only
+  which Repo calls an entry reads (`:aggregate`, `:persistence`, `:on_conflict`): a query or a
+  changeset belongs to no repo, and two entries differing only in `repo:` each record its mutants.
 
 Unknown plugin option names raise an `ArgumentError`; `as:` is handled and removed by Mutare before
 the remaining options reach this plugin.

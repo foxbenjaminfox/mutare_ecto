@@ -84,6 +84,65 @@ defmodule Mutare.Ecto.MultiInstanceTest do
     end
   end
 
+  describe "a pin's interior under a split" do
+    # Core's mutants of a pin's interior are relayed by the plugin under their own family, so
+    # no instance's `families:` filters them: only one instance may relay.
+    @pinned %{
+      "a hosted condition" => "from(u in User, where: u.age > ^(min + 1))",
+      "a piped condition" => "User |> where([u], u.age > ^(min + 1))",
+      "a root pin" => "where(User, ^(min + 1 > 2))",
+      "a free-standing dynamic" => "dynamic([u], u.age > ^(min + 1))",
+      "a join's on" => "from(u in User, join: p in Post, on: p.user_id == ^(min + 1))",
+      "a query built inside the pin" =>
+        "from(u in User, where: u.id in ^ids(from(p in Post, where: p.views > ^(min + 1))))"
+    }
+
+    @splits %{
+      "by family" => [
+        {Mutare.Ecto, repo: MyApp.Repo, families: [:comparison], as: :cmp},
+        {Mutare.Ecto, repo: MyApp.Repo, families: {:default, except: [:comparison]}}
+      ],
+      "a first instance with no family of the condition's" => [
+        {Mutare.Ecto, repo: MyApp.Repo, families: [:on_conflict], as: :writes},
+        {Mutare.Ecto, repo: MyApp.Repo, families: {:default, except: [:on_conflict]}}
+      ],
+      "by repo" => [
+        {Mutare.Ecto, repo: MyApp.RepoA, as: :ecto_a},
+        {Mutare.Ecto, repo: MyApp.RepoB, as: :ecto_b}
+      ]
+    }
+
+    for {shape, query} <- @pinned,
+        {split, instances} <- @splits,
+        delivery <- [:auto, :static] do
+      test "#{shape} split #{split} records each core mutant once (#{delivery} delivery)" do
+        source = """
+        defmodule M do
+          import Ecto.Query
+          alias MyApp.{Post, Repo, User}
+          def q(min), do: #{unquote(query)}
+        end
+        """
+
+        core = [:integer, :arithmetic, :relational]
+        with_delivery = &Keyword.put(elem(&1, 1), :condition_delivery, unquote(delivery))
+        instances = Enum.map(unquote(Macro.escape(instances)), &{Mutare.Ecto, with_delivery.(&1)})
+
+        tally = fn specs ->
+          source
+          |> sites(mutators: core ++ specs)
+          |> Enum.filter(&(&1.mutator in core))
+          |> Enum.frequencies_by(&{&1.mutator, &1.range, &1.mutated_code})
+        end
+
+        single = tally.([{Mutare.Ecto, repo: MyApp.Repo, condition_delivery: unquote(delivery)}])
+
+        assert map_size(single) > 0
+        assert tally.(instances) == single
+      end
+    end
+  end
+
   describe "a per-repo report split (two instances with their own repo: and as:)" do
     test "each instance covers exactly its own repo's calls" do
       src = """

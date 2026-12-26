@@ -69,7 +69,10 @@ defmodule Mutare.Ecto do
       reaches the plugin). List the plugin twice with different `families:`/`as:` to split the
       catalog into separately-named report families, or with different `repo:`/`as:` to report
       each repo's mutants under its own name (a single entry with `repo: [A, B]` covers both under
-      one name).
+      one name). Every entry records the families it selects, so give each family to one entry.
+      `repo:` decides only which Repo calls an entry reads (the `:aggregate`, `:persistence` and
+      `:on_conflict` families): a query or a changeset belongs to no repo, and two entries
+      differing only in `repo:` each record its mutants.
 
   **Structural positions held back from core's families.** Listing the plugin also *suppresses* a
   little noise elsewhere: `call_routes/0` routes the action atom of `Ecto.Changeset.apply_action/2`

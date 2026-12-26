@@ -23,7 +23,8 @@ defmodule Mutare.Ecto.ContextTest do
     test "unpacks config; an absent :mutators (an ordinary node offer) reads as []" do
       config = Config.parse!(families: [:bound])
 
-      assert %Context{config: ^config, mutators: []} = Context.new(%{config: config})
+      assert %Context{config: ^config, mutators: [], name: nil} =
+               Context.new(%{config: config})
     end
 
     test "carries the run's specs through when core injects :mutators (the sub-contract seams)" do
@@ -34,9 +35,9 @@ defmodule Mutare.Ecto.ContextTest do
     end
 
     test "keeps core's map whole for the seams, and models nothing else of it" do
-      # The plugin reads exactly the two facts above; core's other keys (`:name`, `:opts`,
-      # `:behaviours`, `:marks`, `:resolution`) ride along in `core`, unread, for the island
-      # sub-contract and the plugin's own resolution of written regions.
+      # The plugin reads the two facts above and the spec's `:name`; core's other keys
+      # (`:opts`, `:behaviours`, `:marks`, `:resolution`) ride along in `core`, unread, for
+      # the island sub-contract and the plugin's own resolution of written regions.
       config = Config.parse!([])
 
       core_context = %{
@@ -48,7 +49,8 @@ defmodule Mutare.Ecto.ContextTest do
         resolution: :opaque
       }
 
-      assert Context.new(core_context) == %Context{config: config, core: core_context}
+      assert Context.new(core_context) ==
+               %Context{config: config, core: core_context, name: :ecto}
     end
   end
 end
