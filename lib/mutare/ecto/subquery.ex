@@ -18,7 +18,8 @@ defmodule Mutare.Ecto.Subquery do
   #   (`limit_drop_observed?/1`). Value wrappers receive all bound drops and nonnegative bumps.
   #   An overridden bound never mutates.
   # * Ordering and its value expressions mutate in windowed value queries (a limit or offset,
-  #   written or possibly brought by an opaque source). Elsewhere only an ordering value mutant
+  #   written or possibly brought by an opaque source, or a `distinct:` on expressions, which
+  #   keeps the first row of each group). Elsewhere only an ordering value mutant
   #   that may change whether the query aggregates is kept (`aggregating_ordering/3`).
   #   Unwindowed scalar ordering is still not composed, even on SQLite where it can be live.
   # * General clause drops (including group_by/distinct) remain unimplemented here.
@@ -378,13 +379,24 @@ defmodule Mutare.Ecto.Subquery do
   # A windowed value query observes which rows the ordering picks. EXISTS does not. A source
   # that is itself a query (`plain_source?/1`) may bring the window: Ecto keeps
   # `base = from r in "rows", limit: 1` as the limit of `from r in base, order_by: r.id`.
+  # A `distinct:` on expressions is a window too: Postgres's `DISTINCT ON` keeps the first row
+  # of each group in the query's order (no other engine Ecto supports takes the clause).
   defp ordering(%FromCall{clauses: %{entries: entries}} = from, config, :value) do
-    if Enum.any?(entries, &Surface.bound?(&1.key)) or not plain_source?(from),
-      do: Query.mutations_for(from, config, [:ordering, :aggregate, :scalar], &(&1 == :order_by)),
-      else: aggregating_ordering(from, config, :value)
+    if Enum.any?(entries, &(Surface.bound?(&1.key) or distinct_on?(&1))) or
+         not plain_source?(from),
+       do:
+         Query.mutations_for(from, config, [:ordering, :aggregate, :scalar], &(&1 == :order_by)),
+       else: aggregating_ordering(from, config, :value)
   end
 
   defp ordering(from, config, :existence), do: aggregating_ordering(from, config, :existence)
+
+  # A `distinct:` that is not a written boolean: expressions to group on, or a pin, which may
+  # hold them.
+  defp distinct_on?(%{key: :distinct, value: value}),
+    do: Mutare.AST.literal_value(value) not in [{:ok, true}, {:ok, false}]
+
+  defp distinct_on?(_entry), do: false
 
   # Without a window an ordering never changes which rows there are, but an aggregate in it can
   # decide whether the query aggregates: Postgres aggregates an ungrouped query by one in

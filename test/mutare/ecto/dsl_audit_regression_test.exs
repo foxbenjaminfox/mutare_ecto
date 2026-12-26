@@ -1279,6 +1279,34 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
     end
   end
 
+  test "a value subquery's ordering is observed under a distinct on expressions" do
+    # Postgres's `DISTINCT ON` keeps the first row of each group in the query's order.
+    ordering = [mutators: [{Mutare.Ecto, repo: MyApp.Repo, families: [:ordering]}]]
+
+    for {distinct, kept?} <- [
+          {"r.a", true},
+          {"[r.a, r.b]", true},
+          {"[desc: r.a]", true},
+          {"^on", true},
+          {"true", false},
+          {"false", false}
+        ] do
+      source =
+        fixture("""
+        on = true
+        from p in "outer_rows",
+          where: p.id in subquery(from r in "rows", distinct: #{distinct},
+            order_by: [asc: r.id], select: r.id),
+          select: {p.id, ^on}
+        """)
+
+      assert_builds(source, & &1.q(), ordering)
+
+      assert Enum.any?(ecto_diffs(source, ordering), &(elem(&1, 1) == "[desc: r.id]")) == kept?,
+             distinct
+    end
+  end
+
   describe "a window's function in its own grammar" do
     defp window_fixture(body) do
       """

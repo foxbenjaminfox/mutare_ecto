@@ -599,6 +599,21 @@ defmodule Mutare.Ecto.SemanticCases do
                  {[1], []}
       end
 
+      # `DISTINCT ON (published)` keeps one post per publication status, the first in the
+      # inner order: the last published and the last unpublished post, or the first of each.
+      test "audit: a value subquery orders under a distinct on expressions" do
+        if H.postgres?(@repo) do
+          source =
+            audit_source("""
+            from p in Post, where: p.id in subquery(from q in Post, distinct: q.published,
+              order_by: [desc: q.id], select: q.id), select: p.id, order_by: p.id
+            """)
+
+          assert H.assert_delivery(@repo, source, {"desc: q.id", "asc: q.id"}, [:ordering]) ==
+                   {[2, 3], [1, 2]}
+        end
+      end
+
       # Dropping the effective `limit: 5` uncovers the overridden `limit: 0`; dropping a pinned
       # limit lifts a runtime zero. Both change existence.
       test "audit: an EXISTS limit drop is observed when what it uncovers is zero" do

@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `from` holding an overridden pinned bound (`limit: ^a, limit: 5`) keeps not evaluating
   it. A mutated condition in the same `from` made Ecto build the rest at runtime, where the
   overridden pin ran, and raised at baseline if it could not be computed.
+- A value subquery with a `distinct:` on expressions keeps its ordering mutants
+  (`distinct: q.published, order_by: [desc: q.id]`): Postgres's `DISTINCT ON` keeps the
+  first row of each group, so the direction decides which rows the subquery returns. They
+  were dropped as unobservable where the subquery had no limit or offset.
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1`, `put_query_prefix/2` and
