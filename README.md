@@ -281,5 +281,5 @@ sensitive = Mutare.Ecto.equivalence_sensitive_families()
 ]
 ```
 
-Because the catalog is SQL-native, it also never emits the always-equivalent mutations (like
-`x * 1`) that would otherwise inflate your denominator and dilute the score.
+The catalog also leaves out the swap that is equivalent on every row, `x * 1` ↔ `x / 1`,
+which would otherwise inflate your denominator and dilute the score.

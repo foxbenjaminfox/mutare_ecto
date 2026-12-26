@@ -4,7 +4,10 @@ defmodule Mutare.Ecto.Scalar do
   # appear in *any* query expression, not only a boolean condition —
   #
   #   * **Arithmetic** — `+`↔`-`, `*`↔`/`, paired by identity: 0 for the additive pair, 1 for
-  #     the multiplicative;
+  #     the multiplicative. `x * 1`↔`x / 1` is withheld, as core's arithmetic family withholds
+  #     it: with a written 1 on the right the two compute the same value on every row. A
+  #     written zero is not filtered, for core's reason too (`x + 0` and `x - 0` differ in the
+  #     sign of a floating-point zero);
   #   * **Coalesce** — `coalesce(x, default)` → `x`, dropping the NULL fallback ("does any test
   #     exercise the row where the default kicks in?"). The one catalog mutation that *changes*
   #     an expression's NULL-ness — that is its entire point: the two forms differ exactly on the
@@ -61,8 +64,11 @@ defmodule Mutare.Ecto.Scalar do
   thing everywhere.
   """
   @spec local(Macro.t(), ExpressionWalk.ctx()) :: [Tag.t()]
-  def local({form, meta, [_l, _r] = args}, _ctx) when is_map_key(@arithmetic_swaps, form),
-    do: [Tag.new(:arithmetic, {@arithmetic_swaps[form], meta, args}, to_string(form))]
+  def local({form, meta, [_l, right] = args}, _ctx) when is_map_key(@arithmetic_swaps, form) do
+    if identity_swap?(form, right),
+      do: [],
+      else: [Tag.new(:arithmetic, {@arithmetic_swaps[form], meta, args}, to_string(form))]
+  end
 
   # The coalesce drop replaces the whole call with its wrapped expression. The SQL type stays
   # the same, and only the rows where `x` is NULL change. The *default*'s own value mutants are
@@ -74,6 +80,12 @@ defmodule Mutare.Ecto.Scalar do
   end
 
   def local(_node, _ctx), do: []
+
+  # `==` and not a match, so a written `1.0` counts as core's filter counts it.
+  defp identity_swap?(form, right) when form in [:*, :/],
+    do: Mutare.AST.literal_value(right) == {:ok, 1}
+
+  defp identity_swap?(_form, _right), do: false
 
   # ## The drop must fit its parent's grammar
   #

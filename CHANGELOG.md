@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`distinct: q.published, order_by: [desc: q.id]`): Postgres's `DISTINCT ON` keeps the
   first row of each group, so the direction decides which rows the subquery returns. They
   were dropped as unobservable where the subquery had no limit or offset.
+- `x * 1` ↔ `x / 1` is no longer emitted: with a written `1` on the right the two compute
+  the same value on every row, a mutant no test can kill. The README said the catalog left
+  it out.
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1`, `put_query_prefix/2` and

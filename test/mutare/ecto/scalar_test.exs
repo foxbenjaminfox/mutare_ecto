@@ -32,6 +32,22 @@ defmodule Mutare.Ecto.ScalarTest do
     assert swaps("u.a / u.b") == MapSet.new(["u.a * u.b"])
   end
 
+  test "a written 1 on the right has no multiplicative swap, the equivalent one" do
+    # `u.a * 1` and `u.a / 1` are the same value on every row; core's arithmetic family
+    # withholds the pair for the same reason.
+    for expression <- ["u.a * 1", "u.a / 1", "u.a * 1.0", "u.a / 1.0"] do
+      assert swaps(expression) == MapSet.new([]), expression
+    end
+
+    # Any other operand, a 1 on the left, and a written zero (the sign of a floating-point
+    # zero differs) keep their swap.
+    assert swaps("1 * u.a") == MapSet.new(["1 / u.a"])
+    assert swaps("u.a * 2") == MapSet.new(["u.a / 2"])
+    assert swaps("u.a * -1") == MapSet.new(["u.a / -1"])
+    assert swaps("u.a + 0") == MapSet.new(["u.a - 0"])
+    assert swaps("u.a * ^one") == MapSet.new(["u.a / ^one"])
+  end
+
   test "each swap is self-tagged with the :arithmetic family" do
     tagged = "u.a + u.b" |> Sourceror.parse_string!() |> Scalar.swaps()
     assert [%Tag{family: :arithmetic}] = tagged
