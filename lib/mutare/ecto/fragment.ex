@@ -423,18 +423,31 @@ defmodule Mutare.Ecto.Fragment do
   # exactly the rows the node is. (A subquery's interior mutants ride `local/3` too, and a query
   # has no rule, so they are never pruned.)
   @spec observable(Macro.t(), ctx(), Config.t()) :: [Tag.t()]
-  # Ecto infers :any for IN and EXISTS, but :boolean for NOT and literal false.
-  # In one row of a multi-row list, changing that type loses the entire tuple type.
-  defp observable(node, {:row_member, :value}, config) do
-    for tag <- local(node, :row_member, config),
-        untyped_membership?(node) == untyped_membership?(tag.node),
-        do: tag
-  end
-
-  defp observable(node, {position, :value}, config), do: local(node, position, config)
+  defp observable(node, {position, :value}, config), do: typed(node, position, config)
 
   defp observable(node, {position, :nullness}, config),
-    do: node |> local(position, config) |> Enum.reject(&same_nullness?(node, &1.node))
+    do: node |> typed(position, config) |> Enum.reject(&same_nullness?(node, &1.node))
+
+  # Ecto infers :any for IN and EXISTS, but :boolean for NOT and literal false, so a polarity
+  # flip gives a membership a type it did not have, or takes one away. Two positions check an
+  # operand's type against its sibling's when the query compiles, and there the flip is
+  # withheld. In one row of a multi-row list, changing the type loses the entire tuple type.
+  # As a comparison's operand, the `not` must match the other operand's type: beside a number
+  # (`exists(q) == 1`, which SQLite and MySQL run) it fails the whole build. Nothing is lost
+  # under `==` and `!=`, where `not a == b` is the comparison family's `a != b`.
+  @type_checked_comparisons [:==, :!=, :<, :>, :<=, :>=]
+
+  defp typed(node, position, config) do
+    tags = local(node, position, config)
+
+    if type_checked?(position),
+      do: Enum.filter(tags, &(untyped_membership?(node) == untyped_membership?(&1.node))),
+      else: tags
+  end
+
+  defp type_checked?(:row_member), do: true
+  defp type_checked?({op, 2, _index}) when op in @type_checked_comparisons, do: true
+  defp type_checked?(_position), do: false
 
   defp untyped_membership?({:in, _, [_, _]}), do: true
   defp untyped_membership?({:exists, _, [_]}), do: true

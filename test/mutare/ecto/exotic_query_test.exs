@@ -1113,6 +1113,41 @@ defmodule Mutare.Ecto.ExoticQueryTest do
     end
   end
 
+  describe "a membership compared as a value" do
+    # Ecto types `in` and `exists` `:any` and `not` `:boolean`, and checks a comparison's
+    # operand against the type of the other when the query compiles. SQLite and MySQL run
+    # `exists(q) == 1`; a `not` beside the `1` fails the whole build.
+    @exists "exists(from(c in MyApp.Post, where: c.id == parent_as(:p).id, select: c.id))"
+
+    test "its polarity is not flipped beside a typed operand" do
+      for predicate <- [
+            "#{@exists} == 1",
+            "1 == #{@exists}",
+            "#{@exists} != 1",
+            "is_nil(#{@exists} == 1)"
+          ],
+          delivery <- [:auto, :static] do
+        src = query("as: :p, where: #{predicate}")
+
+        sites =
+          assert_builds(src, & &1.q(),
+            mutators: [{Mutare.Ecto, families: :all, condition_delivery: delivery}]
+          )
+
+        refute Enum.any?(sites, &(&1.mutated_code =~ "not exists")), predicate
+        # The subquery's own mutants are kept.
+        assert Enum.any?(sites, &(&1.mutated_code =~ "c.id != parent_as")), predicate
+      end
+    end
+
+    test "its polarity still flips where it is the condition, or a connective's operand" do
+      for predicate <- [@exists, "#{@exists} and p.views > 1", "p.id in [1, 2] or p.views > 1"] do
+        sites = assert_builds(query("as: :p, where: #{predicate}"), & &1.q(), @all)
+        assert Enum.any?(sites, &(&1.mutated_code =~ ~r/^not exists|not in/)), predicate
+      end
+    end
+  end
+
   describe "tuple comparison" do
     test "emptying an IN list of rows yields false without losing the comparison's tuple type" do
       for {fields, rows} <- [

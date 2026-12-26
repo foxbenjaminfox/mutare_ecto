@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removing a written target. Where the changeset's `repo_opts` or the Repo's
   `default_options/1` supplied a target, the mutant raised on every insert, not only on a
   conflict.
+- A membership compared as a value (`where: exists(q) == 1`, which SQLite and MySQL run) no
+  longer fails the whole build: the `exists` → `not exists` mutant is withheld at a
+  comparison's operand, where Ecto rejects the `not` beside a number, as is `in` → `not in`.
+  Under `==` and `!=` the mutant was the comparison's own (`not a == b` is `a != b`).
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1`, `put_query_prefix/2` and
