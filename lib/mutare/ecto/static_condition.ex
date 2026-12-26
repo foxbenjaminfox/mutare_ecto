@@ -44,6 +44,14 @@ defmodule Mutare.Ecto.StaticCondition do
   that Ecto's escape erases (`filter(true)`). A pin's mutants cannot be:
   they keep the pin. A join's `on:` keeps a `true` on both paths.
 
+  **An overridden bound that holds a pin.** Of `limit: ^a, limit: 5` only the `5` reaches the
+  query (`Mutare.Ecto.AST.FromCall.effective_clause?/2`), and while the `from` is built at
+  compile time Ecto replaces the first limit before anything evaluates `a`. A woven condition
+  makes the `from` runtime from where it stands: a limit written after it is applied at runtime,
+  its pin evaluated, and one written before it is still in the query when the condition's
+  builder is called. So a condition is rebuilt when a pinned occurrence of a last-wins key is
+  overridden after it, wherever that occurrence stands.
+
   **A condition typed by its clause.** The static builder escapes a condition as `:boolean`, the
   dynamic one as `:any`, and the type reaches whatever the condition passes it on to:
   `coalesce`'s operands, arithmetic operands, a unary minus. A pin there is cast by that type
@@ -71,7 +79,7 @@ defmodule Mutare.Ecto.StaticCondition do
   ## The rule
 
   `delivery/5` applies the configured policy, rebuilds a filter that is or may become the literal
-  `true`, a condition typed by its clause, one that splices and one holding a call Ecto can
+  `true`, a condition before the override of a pinned bound, a condition typed by its clause, one that splices and one holding a call Ecto can
   only be expanding (above), then `delivery/4` decides from the receiving
   clause, the expression, its predicate kind, and the declaration it is read under. A condition is **rebuilt** when the
   expression carries a subquery (`Mutare.Ecto.Subquery.present?/1`) that the clause rejects in a
@@ -115,8 +123,8 @@ defmodule Mutare.Ecto.StaticCondition do
 
   @typedoc """
   The clause receiving a condition (`Mutare.Ecto.Host.JoinOn.receiver/0`), or, as
-  `{:static_from, receiver}`, one in a `from` that holds a filter Ecto's runtime path discards
-  (`from_receiver/3`).
+  `{:static_from, receiver}`, one in a `from` whose other clauses the runtime path would
+  build differently (`from_receiver/3`).
   """
   @type receiver :: JoinOn.receiver() | {:static_from, JoinOn.receiver()}
 
@@ -126,15 +134,38 @@ defmodule Mutare.Ecto.StaticCondition do
   after it is applied at runtime, where Ecto's filter builder discards a filter that is the
   literal `true` (see "A filter that is, or may become, the literal `true`"). So a condition
   followed by a filter that is, or may expand to, the literal `true` (or `[]`, which Ecto
-  escapes to it) is rebuilt.
+  escapes to it) is rebuilt. So is one that a pinned bound is overridden after (see "An
+  overridden bound that holds a pin").
   """
   @spec from_receiver(atom(), KeywordList.t(), non_neg_integer()) :: receiver()
   def from_receiver(key, %KeywordList{entries: entries} = clauses, index) do
     receiver = JoinOn.from_receiver(key, clauses, index)
 
-    if entries |> Enum.drop(index + 1) |> Enum.any?(&discarded_at_runtime?/1),
-      do: {:static_from, receiver},
-      else: receiver
+    if entries |> Enum.drop(index + 1) |> Enum.any?(&discarded_at_runtime?/1) or
+         evaluates_overridden_pin?(entries, index),
+       do: {:static_from, receiver},
+       else: receiver
+  end
+
+  # Whether a pinned occurrence of a last-wins key, before or after the condition at `index`,
+  # is overridden by an occurrence after it.
+  defp evaluates_overridden_pin?(entries, index) do
+    entries
+    |> Enum.with_index()
+    |> Enum.any?(fn {%Entry{key: key, value: value}, at} ->
+      Surface.last_wins?(key) and pinned?(value) and
+        entries |> Enum.drop(max(at, index) + 1) |> Enum.any?(&(&1.key == key))
+    end)
+  end
+
+  defp pinned?(value) do
+    {_value, found?} =
+      Macro.prewalk(value, false, fn
+        {:^, _meta, [_interior]} = node, _found? -> {node, true}
+        node, found? -> {node, found?}
+      end)
+
+    found?
   end
 
   defp discarded_at_runtime?(%Entry{key: key, value: value}),

@@ -932,6 +932,35 @@ defmodule Mutare.Ecto.DslAuditRegressionTest do
     assert metamutant(source, only([:comparison])) =~ "dynamic("
   end
 
+  test "a condition is rebuilt where a pinned bound is overridden after it" do
+    # Ecto replaces an overridden limit at compile time, before its pin is evaluated. A woven
+    # condition makes the `from` runtime, and the pin then runs: here it raises, at baseline.
+    discarded = "^Map.fetch!(%{}, :discarded)"
+
+    for clauses <- [
+          "where: r.a > 1, limit: #{discarded}, limit: 5",
+          "limit: #{discarded}, where: r.a > 1, limit: 5",
+          "where: r.a > 1, offset: #{discarded}, offset: 0",
+          "where: r.a > 1, or_where: r.a < 0, limit: #{discarded}, limit: 5"
+        ] do
+      source = fixture(~s|from r in "rows", #{clauses}, select: r.a|)
+      assert ecto_diffs(source, only([:comparison])) != []
+      assert_builds(source, & &1.q(), only([:comparison]))
+      refute metamutant(source, only([:comparison])) =~ "dynamic("
+    end
+
+    # A bound overridden before the condition is gone before the condition is built, and an
+    # overridden bound without a pin evaluates nothing.
+    for clauses <- [
+          "limit: #{discarded}, limit: 5, where: r.a > 1",
+          "where: r.a > 1, limit: 3, limit: 5"
+        ] do
+      source = fixture(~s|from r in "rows", #{clauses}, select: r.a|)
+      assert_builds(source, & &1.q(), only([:comparison]))
+      assert metamutant(source, only([:comparison])) =~ "dynamic("
+    end
+  end
+
   test "a condition whose pin or literal takes the clause's type is rebuilt, never woven" do
     for {condition, rebuilt?} <- [
           {~s|coalesce(^flag, false)|, true},
