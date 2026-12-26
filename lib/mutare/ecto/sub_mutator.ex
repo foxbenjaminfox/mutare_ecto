@@ -9,9 +9,10 @@ defmodule Mutare.Ecto.SubMutator do
   # enabled specs (`mutators`, for the island sub-contract; `Mutare.Ecto.Context`) — and returns
   # the `%Mutare.Ecto.Tag{}`s it produces, or `[]`. The struct is total, so a producer ignores
   # the context or pattern-matches just the keys it wants (`%Context{config: config}`)
-  # and never guards a context *shape*. Production is pure: `Mutare.Ecto.mutate/2` wraps the
-  # merged tags via `Mutare.Ecto.Tag.to_mutation/1`, and the `families:` filter + equivalence note
-  # are applied by core's `finalize/2` (`Mutare.Ecto.Equivalence`). A sub-mutator that
+  # and never guards a context *shape*. Production is pure: `Mutare.Ecto.Dispatcher` turns the
+  # merged tags into mutations via `Mutare.Ecto.Tag.to_mutations/2`, and the `families:` filter
+  # + equivalence note are applied by core's `finalize/2` (`Mutare.Ecto.Equivalence`). A
+  # sub-mutator that
   # sub-contracts pin interiors to core (`Mutare.Ecto.Dynamic`) additionally returns
   # producer-attributed `Mutare.Mutator.Mutation`s, which pass through untouched
   # (`Mutare.Ecto.Island`).

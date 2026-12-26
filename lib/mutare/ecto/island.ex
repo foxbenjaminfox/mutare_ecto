@@ -18,9 +18,9 @@ defmodule Mutare.Ecto.Island do
   # The spec set may list the plugin more than once (a `families:`/`as:` or `repo:`/`as:`
   # split), and core offers a condition to every instance. A relayed mutant is its producer's,
   # so no instance's `families:` filters it, and each instance relaying it would record it once
-  # per instance. So one instance relays: the first of the plugin's specs in the set
-  # (`relays?/1`). Two entries equal in name and configuration both do, as they record every
-  # other mutant twice.
+  # per instance. So one instance relays: the first of the plugin's entries, the one with none
+  # before it (`Mutare.Ecto.Context`'s `earlier`) — the first-entry rule
+  # (`Mutare.Ecto.Config.taken?/3`) for a mutant no `families:` selects.
   #
   # Only condition owners collect these islands. Pins in other clause values (a bound,
   # ordering or projection) remain raw and unwalked, so moving an expression from a variable
@@ -44,7 +44,7 @@ defmodule Mutare.Ecto.Island do
   @spec subcontracted(Macro.t(), Fragment.role(), Context.t(), (Macro.t() -> Macro.t())) ::
           [Mutation.t()]
   def subcontracted(condition, root_role, %Context{} = context, deliver \\ & &1) do
-    if relays?(context), do: relayed(condition, root_role, context, deliver), else: []
+    if context.earlier == [], do: relayed(condition, root_role, context, deliver), else: []
   end
 
   defp relayed(condition, root_role, %Context{mutators: specs, core: core}, deliver) do
@@ -60,16 +60,6 @@ defmodule Mutare.Ecto.Island do
         mutation = Mutation.map_node(mutation, rebuild),
         keeps_counts?.(mutation.node) do
       Mutation.map_node(mutation, deliver)
-    end
-  end
-
-  # Whether the instance being called is the one that relays. A set naming no instance of the
-  # plugin is not a run's (core lists every enabled spec, the callee included), so it has no
-  # second relayer to wait for.
-  defp relays?(%Context{mutators: specs, name: name, config: config}) do
-    case Enum.find(specs, &(&1.module == Mutare.Ecto)) do
-      nil -> true
-      first -> first.name == name and first.config == config
     end
   end
 end

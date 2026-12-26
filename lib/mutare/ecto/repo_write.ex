@@ -158,7 +158,8 @@ defmodule Mutare.Ecto.RepoWrite do
     case RepoCall.resolve(node, context) do
       {repo, fun, args, rebuild} ->
         # mutare:ignore[operand_swap] family order is irrelevant — mutations are consumed as a set
-        persistence(fun, args, repo) ++ on_conflict(fun, args, rebuild)
+        tags = persistence(fun, args, repo) ++ on_conflict(fun, args, rebuild)
+        Enum.map(tags, &Tag.on_repo(&1, repo))
 
       nil ->
         []

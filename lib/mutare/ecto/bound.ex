@@ -16,9 +16,10 @@ defmodule Mutare.Ecto.Bound do
   # `Surface.hosted_macro_names/0`).
   #
   # The routing classifier (`Mutare.Ecto.Host.Routing`) marks the value `:hosted` through
-  # `literal?/1`, defined as `bumps/1` being non-empty, so routing and host agree **by
-  # definition**: a value routes `:hosted` exactly when the host will weave a bump for it, and
-  # there is no second encoding of "literal integer" to drift. A `^pinned` bound is left raw. For
+  # `literal?/1`, defined as `tags/1` being non-empty, so routing and host agree **by
+  # definition**: a value routes `:hosted` exactly when the host has a bump to weave for it, and
+  # there is no second encoding of "literal integer" to drift. (An entry of the plugin weaves
+  # none where an earlier entry takes the family — `bumps/2`.) A `^pinned` bound is left raw. For
   # a pinned *variable* (`limit: ^page_size`) that loses nothing: the value is mutated where it
   # is bound, in ordinary Elixir. An expression written inside the pin (`limit: ^(page_size +
   # 1)`) is mutated by nobody — a raw position is not sub-contracted (`Mutare.Ecto.Island`). So
@@ -26,18 +27,22 @@ defmodule Mutare.Ecto.Bound do
   # query (`Mutare.Ecto.AST.FromCall.effective_clause?/2`): both arms of the family skip it, the
   # host declining its bump and `Mutare.Ecto.Query` its drop.
 
-  alias Mutare.Ecto.{AST, Tag}
+  alias Mutare.Ecto.{AST, Context, Tag}
 
   @doc """
-  The tagged ±1 bumps for a bound value node (`limit:`/`offset:`): `n+1` always, and `n-1` only
-  when it stays non-negative (a negative bound is invalid SQL). `[]` unless the value is a
-  literal integer. Each bump is re-emitted through `Mutare.AST.literal/1` as a branch of the
-  pin-only weave.
+  The ±1 bumps this entry weaves for a bound value node (`limit:`/`offset:`), as the branches
+  of the pin-only weave: `tags/1`, less what an earlier entry of the plugin takes
+  (`Mutare.Ecto.Tag.to_mutations/2`).
   """
-  @spec bumps(Macro.t()) :: [Mutare.Mutator.mutation()]
-  def bumps(value), do: Enum.map(tags(value), &Tag.to_mutation/1)
+  @spec bumps(Macro.t(), Context.t()) :: [Mutare.Mutator.mutation()]
+  def bumps(value, %Context{} = context), do: value |> tags() |> Tag.to_mutations(context)
 
-  @doc "The same bound alternatives as tags, for static subquery reconstruction."
+  @doc """
+  The tagged ±1 bumps for a bound value node: `n+1` always, and `n-1` only when it stays
+  non-negative (a negative bound is invalid SQL). `[]` unless the value is a literal integer.
+  Each bump is re-emitted through `Mutare.AST.literal/1`. Read as tags by the static subquery
+  reconstruction.
+  """
   @spec tags(Macro.t()) :: [Tag.t()]
   def tags(value) do
     case AST.int_value(value) do
@@ -51,12 +56,12 @@ defmodule Mutare.Ecto.Bound do
   end
 
   @doc """
-  The literal-only bound guard: whether `bumps/1` produces any bump for this value. `off_by_one/1`
+  The literal-only bound guard: whether `tags/1` produces any bump for this value. `off_by_one/1`
   always yields at least `n + 1`, so non-emptiness is precisely literal-integer-ness — the routing
   classifier routes a bound `:hosted` through this predicate.
   """
   @spec literal?(Macro.t()) :: boolean()
-  def literal?(value), do: bumps(value) != []
+  def literal?(value), do: tags(value) != []
 
   defp off_by_one(n) when n > 0, do: [n + 1, n - 1]
   defp off_by_one(n), do: [n + 1]

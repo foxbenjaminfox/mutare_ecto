@@ -414,7 +414,7 @@ defmodule Mutare.Ecto.SemanticHarness do
 
   @doc """
   The family a Site belongs to, as the string its variant carries: the plugin's SQL family for an
-  `:ecto` site (`Mutare.Ecto.Tag.to_mutation/1` leads the variant with it), core's mutator name
+  `:ecto` site (`Mutare.Ecto.Tag.to_mutations/2` leads the variant with it), core's mutator name
   for every other — a relayed island mutant included, which core records under the family that
   produced it.
   """

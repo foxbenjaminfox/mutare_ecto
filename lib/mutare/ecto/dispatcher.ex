@@ -18,6 +18,7 @@ defmodule Mutare.Ecto.Dispatcher do
     Resolved,
     StaticCondition,
     Surface,
+    Tag,
     ValidationBoundary
   }
 
@@ -29,24 +30,26 @@ defmodule Mutare.Ecto.Dispatcher do
   # by the published `Calls.module_key/1` — never a hand-built split form.
   @query_key Calls.module_key(Ecto.Query)
   @changeset_key Calls.module_key(Ecto.Changeset)
-  @doc "The tagged mutations applicable to one AST node."
+  @doc "The mutations this entry records for one AST node."
   # `context` is core's callback context, unpacked here **once** into the plugin's `%Context{}`
   # (`Mutare.Ecto.Context`), which then threads to every sub-mutator — so no producer reads core's
-  # map, and none guards its shape.
-  @spec mutations(Macro.t(), Mutare.Mutator.context()) :: [
-          Mutare.Ecto.SubMutator.tagged() | Mutare.Mutator.Mutation.t()
-        ]
+  # map, and none guards its shape. The producers' tags leave as mutations through
+  # `Tag.to_mutations/2`, which drops what an earlier entry of the plugin takes.
+  @spec mutations(Macro.t(), Mutare.Mutator.context()) :: [Mutare.Mutator.Mutation.t()]
   def mutations(node, context) do
     context = Context.new(context)
     node = Resolved.call(node, context.core)
 
-    case QueryCall.parse(node) do
-      %QueryCall{name: name} = call ->
-        query_macro_mutations(Surface.macro_kind(name), call, context)
+    tagged =
+      case QueryCall.parse(node) do
+        %QueryCall{name: name} = call ->
+          query_macro_mutations(Surface.macro_kind(name), call, context)
 
-      nil ->
-        call_mutations(Calls.resolved_call(node), node, context)
-    end
+        nil ->
+          call_mutations(Calls.resolved_call(node), node, context)
+      end
+
+    Tag.to_mutations(tagged, context)
   end
 
   # A `from`'s conditions are the host's, except one it cannot weave, which

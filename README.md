@@ -236,10 +236,18 @@ Each `{Mutare.Ecto, …}` entry takes:
   `:postgres`/`:mysql` add the `LEFT`↔`RIGHT` join swap (SQLite has no `RIGHT JOIN` before 3.39).
 - **`as:`** — rename the family in the report. List the plugin more than once with different
   `families:`/`as:` to report a sub-family under its own name, or different `repo:`/`as:` to report
-  each repo's mutants separately (a single `repo: [A, B]` entry reports both as `ecto`). Every
-  entry records the families it selects, so give each family to one entry. `repo:` decides only
-  which Repo calls an entry reads (`:aggregate`, `:persistence`, `:on_conflict`): a query or a
-  changeset belongs to no repo, and two entries differing only in `repo:` each record its mutants.
+  each repo's calls separately (a single `repo: [A, B]` entry reports both as `ecto`).
+
+  The entries divide the catalog in the order you list them: **a family goes to the first entry
+  that selects it**, so no mutant is recorded twice, and a narrower entry goes before a broader
+  one. A query or a changeset belongs to no repo, so under a `repo:` split its mutants are the
+  first entry's; a Repo call (`Repo.aggregate`, a write, `on_conflict:`) goes to the first entry
+  that selects its family and names its Repo. The rule reads what an entry selects: a later
+  entry's `dialects:` adds nothing to a family an earlier entry selects.
+
+  Dividing the mutants of a plain call needs a Mutare newer than 0.6.2. With 0.6.2, a
+  `first`/`last` swap two entries both select, and a Repo call two entries both select and name,
+  are still recorded by each.
 
 Unknown plugin option names raise an `ArgumentError`; `as:` is handled and removed by Mutare before
 the remaining options reach this plugin.
@@ -264,19 +272,16 @@ string.
 
 `Mutare.Ecto.equivalence_sensitive_families/0` returns that set, and with `as:` you can group them
 under their own report name to separate "needs a boundary fixture" from "needs any test at all".
-The second entry takes the rest: two entries that both select a family each record its mutants.
+The second entry takes the rest, since a family goes to the first entry that selects it.
 
 ```elixir
 # .mutare.exs
-sensitive = Mutare.Ecto.equivalence_sensitive_families()
-
 [
   mutators: [
     :builtins,
     {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres],
-     families: sensitive, as: :ecto_boundary_null},
-    {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres],
-     families: {:default, except: sensitive}}
+     families: Mutare.Ecto.equivalence_sensitive_families(), as: :ecto_boundary_null},
+    {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres]}
   ]
 ]
 ```

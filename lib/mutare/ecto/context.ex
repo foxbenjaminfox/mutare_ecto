@@ -14,9 +14,13 @@ defmodule Mutare.Ecto.Context do
   #     latter is the contract's reading of absence, not a fallback: the island sub-contract
   #     (`Mutare.Ecto.Island.subcontracted/4`) then relays nothing, correctly — there is no
   #     island core hasn't already reached.
-  #   * `name` — the report name of the spec being called (its `as:`, else `:ecto`), which with
-  #     `config` tells this instance from another in `mutators`
-  #     (`Mutare.Ecto.Island.subcontracted/4`'s one-relayer rule). `nil` where core gave none.
+  #   * `earlier` — the `%Config{}`s of the plugin's entries listed before the one being called
+  #     (a `families:`/`as:` or `repo:`/`as:` split lists it more than once), in listed order;
+  #     `[]` for the first, or the only, entry. What the first-entry rule reads
+  #     (`Mutare.Ecto.Config.taken?/3`). Core says which entries those are
+  #     (`context.earlier_instances`). Mutare 0.6.2 does not, and there `earlier/1` reads them
+  #     off `:mutators`, finding this entry by its name and configuration; a plain call's
+  #     context has no `:mutators` either, so there it names none.
   #   * `core` — core's map itself, kept for the two places the plugin hands code back to core:
   #     the island sub-contract (`Mutare.Analyze.collect_expression/3` wants the callback
   #     context unchanged — it carries the enclosing call's lexical environment, in which core
@@ -37,26 +41,27 @@ defmodule Mutare.Ecto.Context do
   alias Mutare.Ecto.Config
 
   @enforce_keys [:config, :core]
-  defstruct [:config, :core, :name, mutators: []]
+  defstruct [:config, :core, earlier: [], mutators: []]
 
   @type t :: %__MODULE__{
           config: Config.t(),
           core: Mutare.Mutator.context(),
-          name: atom() | nil,
+          earlier: [Config.t()],
           mutators: [Mutare.Mutator.Spec.t()]
         }
 
   @doc """
   Unpack core's callback context into the plugin's `%Context{}` — the one reader of core's map.
   Raises when the context lacks the `init/1`-parsed `:config` (or carries raw options there);
-  an absent `:mutators` reads as `[]` (an ordinary node offer).
+  an absent `:mutators` reads as `[]` (an ordinary node offer), and so does an entry list core
+  did not give.
   """
   @spec new(Mutare.Mutator.context()) :: t()
   def new(%{config: %Config{} = config} = context) do
     %__MODULE__{
       config: config,
       core: context,
-      name: Map.get(context, :name),
+      earlier: earlier(context),
       mutators: Map.get(context, :mutators, [])
     }
   end
@@ -66,4 +71,18 @@ defmodule Mutare.Ecto.Context do
           "Mutare.Ecto.Context.new/1 expected core's callback context with the init/1-parsed " <>
             ":config, got: #{inspect(other)}"
   end
+
+  defp earlier(%{earlier_instances: specs}), do: Enum.map(specs, & &1.config)
+
+  # Mutare 0.6.2: the plugin's specs up to the first that is this entry.
+  defp earlier(%{mutators: specs, config: config} = context) do
+    name = Map.get(context, :name)
+
+    specs
+    |> Enum.filter(&(&1.module == Mutare.Ecto))
+    |> Enum.take_while(&(not (&1.name == name and &1.config == config)))
+    |> Enum.map(& &1.config)
+  end
+
+  defp earlier(_context), do: []
 end

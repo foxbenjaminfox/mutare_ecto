@@ -81,7 +81,7 @@ defmodule Mutare.Ecto.Equivalence do
   The tag → filter → enrich funnel, defined once (`c:Mutare.Mutator.finalize/2` —
   `Mutare.Ecto.finalize/2` unpacks the `%Config{}` from core's context and delegates here, so this
   body is context-free). Producers stay pure — every tag becomes a
-  `Mutation` carrying `variant: [family | finer]` (`Mutare.Ecto.Tag.to_mutation/1`) — and core
+  `Mutation` carrying `variant: [family | finer]` (`Mutare.Ecto.Tag.to_mutations/2`) — and core
   applies this funnel to every mutation the plugin produces, on **both** delivery paths (a
   `mutate/2` return and a host target's `:mutants`), just before recording, so no delivery site
   can forget the filter or the note. It reads the mutation's leading variant label as its SQL

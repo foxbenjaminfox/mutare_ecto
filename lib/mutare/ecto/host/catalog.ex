@@ -24,13 +24,13 @@ defmodule Mutare.Ecto.Host.Catalog do
   the sub-contract (`Mutare.Ecto.Island`).
   """
   @spec mutants(Macro.t(), Context.t()) :: [Mutare.Mutator.mutation()]
-  def mutants(condition, %Context{config: config} = context) do
+  def mutants(condition, %Context{} = context) do
     # The two halves are independent mutant sets (own SQL-catalog swaps vs. sub-contracted pin
     # interiors); concatenation order only affects which arbitrary branch id each ends up under
     # in the woven `^`/`dynamic` selector, never which mutants are produced or how any one branch
     # behaves — equivalent either way.
     # mutare:ignore[operand_swap] equivalent: concatenation order of two independent mutant sets is not observable
-    own(condition, config) ++ Island.subcontracted(condition, :condition, context)
+    own(condition, context) ++ Island.subcontracted(condition, :condition, context)
   end
 
   @doc """
@@ -46,6 +46,7 @@ defmodule Mutare.Ecto.Host.Catalog do
   def own_catalog(condition, config, root_slot \\ :predicate),
     do: Fragment.mutants(condition, config, root_slot)
 
-  # Pure production: each catalog tag becomes `Mutation.tagged(node, [family | finer])`.
-  defp own(condition, config), do: Enum.map(own_catalog(condition, config), &Tag.to_mutation/1)
+  # Each catalog tag an earlier entry does not take becomes `Mutation.tagged(node, [family | finer])`.
+  defp own(condition, %Context{config: config} = context),
+    do: condition |> own_catalog(config) |> Tag.to_mutations(context)
 end

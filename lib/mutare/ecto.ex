@@ -69,10 +69,17 @@ defmodule Mutare.Ecto do
       reaches the plugin). List the plugin twice with different `families:`/`as:` to split the
       catalog into separately-named report families, or with different `repo:`/`as:` to report
       each repo's mutants under its own name (a single entry with `repo: [A, B]` covers both under
-      one name). Every entry records the families it selects, so give each family to one entry.
-      `repo:` decides only which Repo calls an entry reads (the `:aggregate`, `:persistence` and
-      `:on_conflict` families): a query or a changeset belongs to no repo, and two entries
-      differing only in `repo:` each record its mutants.
+      one name).
+
+      The entries divide the catalog in listed order: a family goes to the **first entry that
+      selects it**, so no mutant is recorded twice and a narrower entry goes before a broader
+      one. A query or a changeset belongs to no repo, so under a `repo:` split its mutants are
+      the first entry's; a Repo call (the `Repo.aggregate` swap, `:persistence`, `:on_conflict`)
+      goes to the first entry that selects its family and names its Repo. The rule reads what
+      an entry selects, not what it produces: a later entry's `dialects:` adds nothing to a
+      family an earlier entry selects. Dividing a plain call's mutants (a `first`/`last` swap,
+      a Repo call two entries both name) needs a Mutare newer than 0.6.2, which records them
+      once per selecting entry.
 
   **Structural positions held back from core's families.** Listing the plugin also *suppresses* a
   little noise elsewhere: `call_routes/0` routes the action atom of `Ecto.Changeset.apply_action/2`
@@ -97,7 +104,8 @@ defmodule Mutare.Ecto do
   `equivalence_sensitive_families/0` returns that set; with the `:as` convention you can
   additionally *group* them under their own report name:
 
-      {Mutare.Ecto, repo: R, families: Mutare.Ecto.equivalence_sensitive_families(), as: :ecto_boundary_null}
+      {Mutare.Ecto, repo: R, families: Mutare.Ecto.equivalence_sensitive_families(), as: :ecto_boundary_null},
+      {Mutare.Ecto, repo: R}
 
   Without a `families:`/`as:` split every mutation is recorded under `:ecto`.
 
@@ -139,7 +147,6 @@ defmodule Mutare.Ecto do
     Ordering,
     Scalar,
     Surface,
-    Tag,
     ValidationBoundary
   }
 
@@ -268,15 +275,15 @@ defmodule Mutare.Ecto do
   @impl Mutare.Mutator
   def mutate(_node), do: :skip
 
-  # Each dispatched `%Mutare.Ecto.Tag{}` becomes a labelled `Mutation` (`Tag.to_mutation/1`) for the
-  # `finalize/2` funnel; a `producer:`-relayed island mutant passes through untouched and bypasses
-  # the funnel — see `Mutare.Ecto.Island`. The Dispatcher unpacks core's `context` first, and a
-  # malformed one fails loudly there (`Context.new/1`).
+  # Each dispatched `%Mutare.Ecto.Tag{}` leaves the Dispatcher as a labelled `Mutation`
+  # (`Tag.to_mutations/2`) for the `finalize/2` funnel; a `producer:`-relayed island mutant passes
+  # through untouched and bypasses the funnel — see `Mutare.Ecto.Island`. The Dispatcher unpacks
+  # core's `context` first, and a malformed one fails loudly there (`Context.new/1`).
   @impl Mutare.Mutator
   def mutate(node, context) do
     case Dispatcher.mutations(node, context) do
       [] -> :skip
-      tagged -> Enum.map(tagged, &Tag.to_mutation/1)
+      mutations -> mutations
     end
   end
 

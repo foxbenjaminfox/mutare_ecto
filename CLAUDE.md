@@ -134,7 +134,7 @@ delegates: `init/1` → `Mutare.Ecto.Config` (options parsed once, delivered as 
 `Mutare.Ecto.Changeset.stages/0` (changeset stages); `route_arguments/1` →
 `Mutare.Ecto.Host.Routing` for an `Ecto.Query` call and `Mutare.Ecto.Changeset.Routing` for an
 `Ecto.Changeset` one; `host/2` → `Mutare.Ecto.Host`; `mutate/2` → `Mutare.Ecto.Dispatcher`
-(tags → `Mutare.Ecto.Tag.to_mutation/1`); `finalize/2` → `Mutare.Ecto.Equivalence` (the one
+(tags → `Mutare.Ecto.Tag.to_mutations/2`); `finalize/2` → `Mutare.Ecto.Equivalence` (the one
 filter + note funnel). `call_routes/0` also routes `apply_action`'s action atom `:raw`, which
 holds it back from every core family
 (NOTES "`apply_action`'s action atom: pinned against core's value families, never mutated").
@@ -171,9 +171,9 @@ Each row is role + the rule(s) that module is the **home** for.
 | `dispatcher.ex` | unpacks core's context into `%Context{}`, classifies a node once, and invokes only the relevant sub-mutators |
 | `surface.ex` | the one descriptor table for every owned query macro / `from` key (routing kind, capabilities, drop families, last-wins repetition); home of the macro-kind taxonomy and its dispatch-exhaustiveness rule (`macro_kinds/0`) |
 | `sub_mutator.ex` | the `mutations(node, %Context{})` behaviour every producer implements |
-| `context.ex` | `%Context{config, core, name, mutators}`, the plugin's view of core's callback context; home of the unpack-once boundary rule (`new/1` is the only reader of core's map, and the struct is total, so no producer guards a context shape) |
+| `context.ex` | `%Context{config, core, earlier, mutators}`, the plugin's view of core's callback context; home of the unpack-once boundary rule (`new/1` is the only reader of core's map, and the struct is total, so no producer guards a context shape) |
 | `resolved.ex` | resolves the call's raw/hosted regions through `Mutare.Analyze.resolve/2` at the dispatcher and host boundaries so the SQL catalogs can identify nested calls and read their routes |
-| `tag.ex` | `%Tag{family, node, label, attribution}` — the one shape every producer emits; `to_mutation/1`; home of what the `attribution` field means |
+| `tag.ex` | `%Tag{family, node, label, attribution, repo}` — the one shape every producer emits; `to_mutations/2`, the only way a tag becomes a mutation (it drops what an earlier entry takes); home of what the `attribution` field means |
 | `host.ex` | selector-host coordinator (bucket 3): a hosted call → `Target`s |
 | `host/routing.ex` | `route_arguments/1`, the per-argument classifier; home of the routing rationale (`:hosted`/`:expression`/`:raw`/`:interpolated`/`{:keyword, …}`) and of which keyword-pair values interpolate (a column typed so that `cast/1` keeps the literal) |
 | `host/condition.ex` | `shape/1`, the one predicate-versus-keyword-filter classification routing, hosting (the weave and its `StaticCondition` fallback) and the subquery recursion share, reporting a predicate's kind (`:expression` / `:root_pin`) for `Target` to deliver by; `locate/2`, `from_indices/1`, `locate_on/1` — where a host-owned predicate sits, shared by the weave and its fallback; home of the hosted-condition shapes and of the located-by-position rule — a condition's binding declaration is read from its arity-determined slot, never searched for, and is one of *written* / *omitted* / *uninterpretable* |
@@ -183,7 +183,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `host/target.ex` | the `dynamic`-wrap / `^`-pin / splice transforms core consumes; home of the root-pin rule (a condition that *is* a `^` pin — a `:root_pin` predicate — weaves pin-only over its interior, re-declaring no bindings, so under any declaration) |
 | `fragment.ex` | the SQL-semantics catalog for conditions (public family table); home of the SQL side of the ownership rule, the `is_nil` observation rule (beneath it a mutant is pruned only where the per-form NULL rules *know* it keeps the argument's NULL-ness; an unknown form — and every pin — is emitted), and the structural-position registry — which also gives a `^` pin its role (`role/0`: `:value` / `:condition` / `:structural`, reported by `islands/2`) |
 | `subquery.ex` | recurses the catalogs into an inline subquery; home of the wrapper observation modes, of what is pruned as equivalent vs. merely not composed yet, and of the interior keyword-filter rule (a pair's value is a catalog root, its key never) |
-| `island.ex` | the interpolation-island seam; home of subcontracting to core and relaying producer-attributed mutants, and of the one-relayer rule (of several plugin instances in a run, the first relays) |
+| `island.ex` | the interpolation-island seam; home of subcontracting to core and relaying producer-attributed mutants (of several plugin entries in a run, the first relays) |
 | `island/policy.ex` | the structural role policy: held keyword keys / result literals, whole-interior set comparison and its approximations, and the Ecto-producer exemption |
 | `walk.ex` | the one structural walk under every catalog; home of the author-macro rule, node-level attribution, the call-argument slot a node fills (`child_slot/3`), and of what counts as an expansion the source does not show (`opaque_call?/2`), including a call in a slot Ecto validates before escaping (`over`'s function, `type/2`'s operand: `expanded_argument?/2`) and an argument Ecto expands at compile time (a select take's field list, a fragment's template) |
 | `window.ex` | shared `over/2` grammar: structural window names, keys, directions and shorthand fields, with traversable value expressions; home of the floor of one under an `ntile` count and an `nth_value` row (`count_guard/1`, asked by `walk.ex` and `island.ex`) |
@@ -193,7 +193,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `aggregate.ex` / `scalar.ex` | shared per-node catalogs (the aggregate ladder; arithmetic swaps + the coalesce drop); `aggregate.ex` is home of the `count` exclusion and of the ladder's ownership rule (Ecto's `/1` aggregates only, never a same-named author macro); `scalar.ex` of the coalesce drop's grammar guard (withheld where the parent refuses what it wraps) |
 | `combination.ex` | the set-operation swap table (`union` deliberately unswapped) |
 | `join_type.ex` | the join-kind swap table, keyed by qualifier and read by both spellings (`query.ex` rewrites a `left_join:` key, `clause.ex` a `join(q, :left, …)` qualifier); the direction policy stays `query.ex`'s |
-| `bound.ex` | the `:bound` ±1 bump; home of pin-only hosting and the `literal?/1` = `bumps/1` agreement |
+| `bound.ex` | the `:bound` ±1 bump; home of pin-only hosting and the `literal?/1` = `tags/1` agreement |
 | `dynamic.ex` | free-standing `dynamic/1,2`; home of its whole-call in-place delivery |
 | `static_condition.ex` | the condition the host cannot weave (a subquery in a `having`; a declaration the plugin cannot re-declare; a filter that is, or whose catalog makes it, the literal `true`; a condition before the override of a pinned bound; a condition whose pin or literal takes the clause's `:boolean` type; one that splices, or holds a call Ecto can only be expanding); home of the delivery rule (`delivery/5` — configured policy + receiving clause × expression × predicate kind × declaration, consulted by the host and the fallback alike) and of its whole-call fallback delivery |
 | `query.ex` | whole-`from` rewrites; home of the JoinType narrowing rationale and of which `from` keys drop (one the rest of the keyword list cannot need — so never a join, `select:`, `update:` or `windows:`) |
@@ -205,7 +205,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `binding_reorder.ex` | home of the in-place binding-reorder rule |
 | `repo_aggregate.ex` / `repo_write.ex` / `query_terminal.ex` | bucket-1 families; `repo_write.ex` is home of the `on_conflict` swap rules and of the persistence rewrite's error-path parity rule (the mutant restates the write's Repo and action, so it may differ only on a *successful* write) |
 | `repo_call.ex` | the resolve-on-the-configured-`repo:` preamble |
-| `config.ex` | option parsing into `%Config{}`; home of parse-once / `context.config` |
+| `config.ex` | option parsing into `%Config{}`; home of parse-once / `context.config`, and of the first-entry rule (`taken?/3`: listed more than once, the entries divide the catalog — a family, and for a Repo call a family on that Repo, goes to the first entry that selects it) |
 | `equivalence.ex` | home of the equivalence-sensitive set, each family's note, and the `finalize/2` funnel (context-free, over a `%Config{}`) |
 | `vocabulary.ex` | the `variant_labels/0` callback; home of vocabulary canonicalisation |
 | `ast.ex` | typed literal readers + list unwrap/rewrap; home of "emit through core's `Mutare.AST`, `Elixir.`-prefixed" |
@@ -275,6 +275,10 @@ Each is the conclusion; the canonical statement is in the named module.
 - **Producers stay pure.** They return `%Mutare.Ecto.Tag{}`s; the `families:` filter and the
   equivalence note are applied once, by core, in `finalize/2` on both delivery paths
   (`Mutare.Ecto.Equivalence`). A `producer:`-relayed island mutant bypasses it.
+- **An entry yields what an earlier entry takes.** Core runs each `{Mutare.Ecto, …}` entry on
+  its own; a tag becomes a mutation only through `Tag.to_mutations/2`, which applies the
+  first-entry rule (`Mutare.Ecto.Config`). A Repo-call producer stamps its tags with the Repo
+  (`Tag.on_repo/2`), or the rule reads them as belonging to none.
 - **A new macro kind must take a real branch in every dispatch** — `macro_kind_parity_test.exs`
   fails until it does. `Mutare.Ecto.Surface.macro_kinds/0`.
 - **A spelling gap is declared, never discovered.** A `from` key and a composable stage get

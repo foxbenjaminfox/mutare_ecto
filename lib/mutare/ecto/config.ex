@@ -135,6 +135,25 @@ defmodule Mutare.Ecto.Config do
   @spec repo_keys(t()) :: [Mutare.Calls.module_key()]
   def repo_keys(%__MODULE__{repo_keys: repo_keys}), do: repo_keys
 
+  @doc """
+  Whether one of `earlier` — the configurations of the plugin's entries listed before this one
+  (`Mutare.Ecto.Context`) — takes a mutant of `family`: for a Repo call, one that selects the
+  family and names `repo`; for anything else (`repo` is `nil`), one that selects the family.
+
+  This is the first-entry rule. Core runs each entry of a mutator on its own, so two entries
+  that both select a family would each record its mutants, and a run would test them twice.
+  An entry therefore yields what an earlier entry takes (`Mutare.Ecto.Tag.to_mutations/2`),
+  and the entries divide the catalog whatever they select. The rule reads the selection, not
+  what the earlier entry produces: a family goes to the first entry that selects it even
+  where a later entry's `dialects:` would add a swap to it.
+  """
+  @spec taken?([t()], family(), Mutare.Calls.module_key() | nil) :: boolean()
+  def taken?(earlier, family, repo) do
+    Enum.any?(earlier, fn %__MODULE__{repo_keys: repo_keys} = config ->
+      family_enabled?(config, family) and (is_nil(repo) or repo in repo_keys)
+    end)
+  end
+
   @doc "The dialects `config` enables (default `[]` — the portable core only)."
   @spec dialects(t()) :: [atom()]
   def dialects(%__MODULE__{dialects: enabled}),

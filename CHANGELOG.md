@@ -26,14 +26,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The setup examples in the README and the module docs name Mutare's built-ins `:builtins`.
-  They named them `:all`, which Mutare rejects as an unknown mutator. The README's example
-  of reporting the equivalence-sensitive families under their own name listed them in both
-  entries, so each of their mutants was recorded twice; the second entry now takes
-  `{:default, except: sensitive}`.
-- Listing the plugin more than once (a `families:`/`as:` or `repo:`/`as:` split) no longer
-  records Mutare's built-in mutants of a pinned expression once per entry. In
-  `where: u.age > ^(min + 1)`, each built-in mutant of `min + 1` was recorded, and run, twice
-  under two entries.
+  They named them `:all`, which Mutare rejects as an unknown mutator.
+- Listing the plugin more than once no longer records a mutant once per entry. A family now
+  goes to the first entry that selects it, and a Repo call to the first entry that selects
+  its family and names its Repo, so the entries divide the catalog whatever they select.
+  Before, two entries that both selected a family each recorded and ran its mutants: the
+  README's equivalence-sensitive split did, and a `repo:`/`as:` split recorded every query
+  and changeset mutant under both names. A narrower entry now has to come before a broader
+  one, and a later entry's `dialects:` adds nothing to a family an earlier entry selects.
+  With Mutare 0.6.2 the mutants of a plain call are not divided: a `first`/`last` swap two
+  entries both select, and a Repo call two entries both select and name, are still recorded
+  by each.
+- Listing the plugin more than once no longer records Mutare's built-in mutants of a pinned
+  expression once per entry either. In `where: u.age > ^(min + 1)`, each built-in mutant of
+  `min + 1` was recorded, and run, twice under two entries; the first entry now relays them.
 - Dropping an `optimistic_lock` leaves a changeset behind
   (`post |> optimistic_lock(:lock_version)` → `post |> Ecto.Changeset.change()`). Given a
   schema struct, the dropped stage passed the struct on, and the next changeset function

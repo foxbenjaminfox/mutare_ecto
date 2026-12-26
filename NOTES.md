@@ -530,16 +530,16 @@ none taken:
     could exclude them. Rejected for now: the filtering join is among the family's most useful
     mutants, and excluding by stage name discards it along with the breaks.
 
-### A `repo:` split records every query once per entry
+### The first-entry rule on Mutare 0.6.2: a plain call's mutants are not divided
 
-Two entries differing only in `repo:`/`as:` each record the mutants of every query and
-changeset, which belong to no repo; only the Repo-call producers read `repo:`. The moduledoc
-says so and tells the user to give each family to one entry, but that cannot separate the
-repos cleanly: `:aggregate` names both `Repo.aggregate`'s swap and the in-query aggregate
-ladder, so an entry kept for a second repo's calls still records the ladder's mutants. A
-family of its own for the Repo-call swap would separate them, at the cost of renaming a
-family users already name in `families:` and `# mutare:ignore`. Not taken: `repo: [A, B]`
-in one entry covers both repos, and the split buys only a report name.
+`Mutare.Ecto.Context` reads the entries before this one from core's
+`context.earlier_instances`, which the core release after 0.6.2 adds. Under 0.6.2 it finds
+them in `context.mutators`, by this entry's name and configuration, and core gives a plain
+call no `:mutators`: a `first`/`last` swap, and a Repo call two entries both select and name,
+are recorded by each such entry. Two tests in `multi_instance_test.exs` are tagged
+`needs_core: :earlier_instances` and excluded there (`test_helper.exs` asks core). When the
+requirement moves past 0.6.2: delete `Context.earlier/1`'s `:mutators` clause, the probe and
+the tags, and the README and moduledoc sentences that name 0.6.2.
 
 ### A `select` field a later `select_merge` overwrites is still mutated
 
@@ -635,9 +635,40 @@ plugin's families own it, so it never saw a pin.
 
 Two fixes were weighed. Core could drop identical relays before allocating ids, by producer,
 source range and replacement; that is core's code, and the duplicate is the plugin's to not
-produce. Chosen instead: only the first of the plugin's specs in the set relays
-(`Mutare.Ecto.Island`), which each instance decides from its own name and configuration
-(`context.name`, now read by `Mutare.Ecto.Context`).
+produce. Chosen instead: only the first of the plugin's entries relays (`Mutare.Ecto.Island`).
+It first told itself from the others by its name and configuration (`context.name`); it now
+asks whether any entry precedes it, the first-entry rule's own fact (next entry).
+
+### Entries divide the catalog: the first-entry rule
+
+Core runs each `{Mutare.Ecto, …}` entry as a mutator of its own, so two entries that select
+one family each recorded its mutants, and a run tested them twice. The README's own examples
+did it: the equivalence-sensitive split listed those families in both entries, and a
+`repo:`/`as:` split recorded every query and changeset mutant under both names, since only
+the Repo-call producers read `repo:`. Telling the user to give each family to one entry
+could not separate two repos: `:aggregate` names both the `Repo.aggregate` swap and the
+in-query ladder.
+
+Now an entry yields what an earlier entry takes (`Mutare.Ecto.Config.taken?/3`). Choices:
+
+- *By selection, not by mutant.* The rule asks whether an earlier entry selects the family,
+  not whether it produced this replacement. An entry cannot run another's producers, and a
+  user can predict the division from the configuration alone. The cost: a later entry's
+  `dialects:` adds nothing to a family an earlier entry selects.
+- *Core-side dedup, not taken.* Core dropping equal replacements from two entries of one
+  module would be finer, but two entries can deliver one mutant in two forms
+  (`condition_delivery:` weaves in one and rebuilds whole-call in the other).
+- *A family of its own for the `Repo.aggregate` swap, not taken.* It would let the user
+  partition by hand, and rename a family users already name in `families:` and
+  `# mutare:ignore`.
+- *Where the rule runs.* `finalize/2` applies this entry's `families:` on both delivery
+  paths, but it sees a core `Mutation`, which has no place for the Repo a call is on, and
+  without the Repo it cannot tell `Repo.aggregate`'s `:aggregate` from a query's. So the tag
+  carries the Repo (`Tag.on_repo/2`) and the rule runs where a tag becomes a mutation
+  (`Tag.to_mutations/2`), which is the only function that makes one.
+- *Which entries come earlier* is core's to say: `:as` names are not unique and two entries
+  may be equal in every field, so an entry cannot find itself in the spec list. Core now
+  passes `context.earlier_instances`, paired by position.
 
 ### `repo:` takes a list; `:as` only names
 
@@ -659,7 +690,8 @@ Producers used to return a mutation as one of three tuples — `{family, node}`,
 two producers (a walker rebuilding a clause, a host composing catalogs) had to pattern-match all
 three. `%Mutare.Ecto.Tag{family, node, label: nil, attribution: nil}` replaced them: one shape
 with `nil` defaults, `Tag.map_node/2` as the shared "rebuild the surrounding form around each
-mutant" step, and `Tag.to_mutation/1` as the one normalizer both delivery paths return through.
+mutant" step, and `Tag.to_mutation/1` (since `to_mutations/2`) as the one normalizer both
+delivery paths return through.
 Adding a finer label to a producer no longer touches delivery code.
 
 ### Walk: one traversal under every catalog
@@ -688,7 +720,7 @@ so each bump duplicated the entire call/query per mutant, exactly the cost the s
 exists to avoid. It is now **hosted, pin-only**: `limit: ^(case …)` with no `dynamic/2` wrap and
 no bindings, because a bound is an integer parameter and the pinned selector is plain Ecto
 interpolation with a behaviourally identical baseline (`Mutare.Ecto.Bound`, `Host.Target`).
-`Bound.literal?/1` is defined as `bumps/1` being non-empty, so the routing classifier and the
+`Bound.literal?/1` is defined as `bumps/1` (since `tags/1`) being non-empty, so the routing classifier and the
 host agree on "literal bound" by definition. Only the bound *drop* remains a whole-`from`/stage
 rewrite.
 

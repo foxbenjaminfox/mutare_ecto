@@ -31,8 +31,11 @@ defmodule Mutare.Ecto.RepoAggregate do
   @impl Mutare.Ecto.SubMutator
   def mutations(node, %Context{} = context) do
     case RepoCall.resolve(node, context) do
-      {_repo, :aggregate, args, rebuild} when length(args) in @arities -> swap(args, rebuild)
-      _ -> []
+      {repo, :aggregate, args, rebuild} when length(args) in @arities ->
+        args |> swap(rebuild) |> Enum.map(&Tag.on_repo(&1, repo))
+
+      _ ->
+        []
     end
   end
 

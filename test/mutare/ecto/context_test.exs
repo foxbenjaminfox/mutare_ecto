@@ -23,8 +23,44 @@ defmodule Mutare.Ecto.ContextTest do
     test "unpacks config; an absent :mutators (an ordinary node offer) reads as []" do
       config = Config.parse!(families: [:bound])
 
-      assert %Context{config: ^config, mutators: [], name: nil} =
+      assert %Context{config: ^config, mutators: [], earlier: []} =
                Context.new(%{config: config})
+    end
+
+    test "reads the earlier entries' configurations from core's :earlier_instances" do
+      [first, second, third] =
+        Mutare.Mutators.resolve([
+          {Mutare.Ecto, families: [:comparison], as: :cmp},
+          {Mutare.Ecto, families: [:bound], as: :bound},
+          Mutare.Ecto
+        ])
+
+      context = %{config: third.config, name: third.name, earlier_instances: [first, second]}
+      assert Context.new(context).earlier == [first.config, second.config]
+
+      # Core's list wins over anything `:mutators` would say: the entry is not looked for.
+      assert Context.new(Map.put(context, :mutators, [third])).earlier ==
+               [first.config, second.config]
+    end
+
+    test "under Mutare 0.6.2, finds the earlier entries in :mutators by name and configuration" do
+      [core, first, second, third] =
+        specs =
+        Mutare.Mutators.resolve([
+          :arithmetic,
+          {Mutare.Ecto, families: [:comparison], as: :cmp},
+          {Mutare.Ecto, families: [:bound], as: :bound},
+          Mutare.Ecto
+        ])
+
+      earlier = &Context.new(%{config: &1.config, name: &1.name, mutators: specs}).earlier
+
+      assert earlier.(first) == []
+      assert earlier.(second) == [first.config]
+      assert earlier.(third) == [first.config, second.config]
+
+      # A set that lists no entry of the plugin is not a run's, and names none before this one.
+      assert Context.new(%{config: third.config, name: :ecto, mutators: [core]}).earlier == []
     end
 
     test "carries the run's specs through when core injects :mutators (the sub-contract seams)" do
@@ -35,9 +71,9 @@ defmodule Mutare.Ecto.ContextTest do
     end
 
     test "keeps core's map whole for the seams, and models nothing else of it" do
-      # The plugin reads the two facts above and the spec's `:name`; core's other keys
-      # (`:opts`, `:behaviours`, `:marks`, `:resolution`) ride along in `core`, unread, for
-      # the island sub-contract and the plugin's own resolution of written regions.
+      # The plugin reads the facts above; core's other keys (`:name`, `:opts`, `:behaviours`,
+      # `:marks`, `:resolution`) ride along in `core`, unread, for the island sub-contract and
+      # the plugin's own resolution of written regions.
       config = Config.parse!([])
 
       core_context = %{
@@ -50,7 +86,7 @@ defmodule Mutare.Ecto.ContextTest do
       }
 
       assert Context.new(core_context) ==
-               %Context{config: config, core: core_context, name: :ecto}
+               %Context{config: config, core: core_context}
     end
   end
 end

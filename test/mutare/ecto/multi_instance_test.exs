@@ -9,9 +9,10 @@ defmodule Mutare.Ecto.MultiInstanceTest do
   # `repo: [A, B]` covers both under one name — `config_test.exs`) — each instance parses its own
   # `families:`/`repo:` via `init/1` and filters through its own `finalize/2` funnel. These are
   # the only tests exercising two live instances at once; everything else runs one. The sharp
-  # edges: an instance must never record a family outside its own selection (else the split
-  # double-fires the shared surface — both instances are offered every node and host every
-  # subscribed macro), and each instance's sites must carry *its* report name.
+  # edges: both instances are offered every node and host every subscribed macro, so an instance
+  # must never record a family outside its own selection, nor one an earlier instance takes
+  # (the first-entry rule, `Mutare.Ecto.Config.taken?/3`), and each instance's sites must carry
+  # *its* report name.
 
   describe "a families:/as: split (two instances over the same query surface)" do
     @src """
@@ -72,7 +73,7 @@ defmodule Mutare.Ecto.MultiInstanceTest do
 
       split = [
         {Mutare.Ecto, repo: MyApp.Repo, families: sensitive, as: :ecto_boundary_null},
-        {Mutare.Ecto, repo: MyApp.Repo, families: {:default, except: sensitive}}
+        {Mutare.Ecto, repo: MyApp.Repo}
       ]
 
       project = &Enum.sort(Enum.map(&1, fn site -> {site.range, site.mutated_code} end))
@@ -81,6 +82,156 @@ defmodule Mutare.Ecto.MultiInstanceTest do
       assert project.(sites) == project.(sites(@src))
       assert [boundary] = Enum.filter(sites, &(&1.mutated_code =~ "u.age >= 18"))
       assert boundary.mutator == :ecto_boundary_null
+    end
+  end
+
+  describe "entries whose selections overlap" do
+    # One fixture over every delivery: a woven condition, a pin-only bound, whole-`from`
+    # rewrites, a piped clause, a free-standing dynamic, a changeset pipeline, and calls on
+    # two Repos.
+    @surface """
+    defmodule M do
+      import Ecto.Query
+      import Ecto.Changeset
+      alias MyApp.{PgRepo, Repo, User}
+
+      def q, do: from(u in User, left_join: p in assoc(u, :posts), where: u.age > 18, limit: 10)
+      def piped(q), do: q |> where([u], is_nil(u.name)) |> order_by([u], asc: u.age)
+      def filter(min), do: dynamic([u], u.age + 1 > ^min)
+      def total(q), do: from(u in q, select: sum(u.age))
+
+      def changeset(cs) do
+        cs |> validate_required([:name]) |> validate_number(:age, greater_than: 0)
+      end
+
+      def sum(q), do: Repo.aggregate(q, :sum, :age)
+      def create(cs), do: Repo.insert(cs, on_conflict: :nothing)
+      def replica_sum(q), do: PgRepo.aggregate(q, :sum, :age)
+      def replica_create(cs), do: PgRepo.insert(cs)
+    end
+    """
+
+    # `first`/`last` and a Repo call two entries both name reach the plugin as plain calls.
+    @plain """
+    defmodule M do
+      alias MyApp.Repo
+
+      def newest(q), do: Ecto.Query.first(q, :inserted_at)
+      def sum(q), do: Repo.aggregate(q, :sum, :age)
+      def create(cs), do: Repo.insert(cs, on_conflict: :nothing)
+    end
+    """
+
+    defp recorded(source, mutators) do
+      source
+      |> sites(mutators: mutators)
+      |> Enum.map(&{&1.range, &1.original_code, &1.mutated_code})
+      |> Enum.sort()
+    end
+
+    defp names(source, mutators, pattern) do
+      for site <- sites(source, mutators: mutators),
+          site.mutated_code =~ pattern or site.original_code =~ pattern,
+          uniq: true,
+          do: site.mutator
+    end
+
+    @both [MyApp.Repo, MyApp.PgRepo]
+
+    test "a repo: split records each query and changeset mutant once, under the first entry" do
+      split = [
+        {Mutare.Ecto, repo: MyApp.Repo},
+        {Mutare.Ecto, repo: MyApp.PgRepo, as: :ecto_replica}
+      ]
+
+      assert [_ | _] = single = recorded(@surface, [{Mutare.Ecto, repo: @both}])
+      assert recorded(@surface, split) == single
+
+      # The second entry keeps exactly the calls on its own Repo.
+      replica =
+        for site <- sites(@surface, mutators: split), site.mutator == :ecto_replica, do: site
+
+      assert [_, _] = replica
+      assert Enum.all?(replica, &(&1.original_code =~ "PgRepo"))
+      assert names(@surface, split, "u.age >= 18") == [:ecto]
+      assert names(@surface, split, "validate_required") == [:ecto]
+    end
+
+    test "a narrower entry listed first takes its families; a full entry after it takes the rest" do
+      split = [
+        {Mutare.Ecto, repo: @both, families: [:comparison, :validation_drop], as: :narrow},
+        {Mutare.Ecto, repo: @both}
+      ]
+
+      assert recorded(@surface, split) == recorded(@surface, [{Mutare.Ecto, repo: @both}])
+      assert names(@surface, split, "u.age >= 18") == [:narrow]
+      assert names(@surface, split, "validate_required") == [:narrow]
+      assert names(@surface, split, "is_nil") == [:ecto]
+      assert names(@surface, split, "Repo.aggregate(q, :avg") == [:ecto]
+    end
+
+    test "a full entry listed first takes everything; a narrower one after it records nothing" do
+      split = [
+        {Mutare.Ecto, repo: MyApp.Repo},
+        {Mutare.Ecto, repo: MyApp.Repo, families: [:comparison, :validation_drop], as: :narrow}
+      ]
+
+      sites = sites(@surface, mutators: split)
+      assert Enum.all?(sites, &(&1.mutator == :ecto))
+      assert recorded(@surface, split) == recorded(@surface, [{Mutare.Ecto, repo: MyApp.Repo}])
+    end
+
+    test "three entries divide the catalog in listed order" do
+      split = [
+        {Mutare.Ecto, repo: @both, families: [:comparison], as: :a},
+        {Mutare.Ecto, repo: @both, families: [:comparison, :null_predicate, :bound], as: :b},
+        {Mutare.Ecto, repo: @both}
+      ]
+
+      assert recorded(@surface, split) == recorded(@surface, [{Mutare.Ecto, repo: @both}])
+      assert names(@surface, split, "u.age >= 18") == [:a]
+      assert names(@surface, split, "not is_nil") == [:b]
+      assert names(@surface, split, ~r/^11$/) == [:b]
+    end
+
+    test "a family goes to the first entry that selects it, whatever its dialects: would add" do
+      # The rule reads the selection, not the production: the first entry selects `:join_type`
+      # without the dialect that turns `left_join` to `right_join`, and the swap is not the
+      # second entry's to add.
+      split = [
+        {Mutare.Ecto, repo: MyApp.Repo},
+        {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres], as: :pg}
+      ]
+
+      assert names(@surface, [{Mutare.Ecto, dialects: [:postgres]}], "right_join") == [:ecto]
+      assert names(@surface, split, "right_join") == []
+      assert names(@surface, split, "inner_join") == [:ecto]
+    end
+
+    @tag needs_core: :earlier_instances
+    test "a plain call's mutants are divided too" do
+      split = [
+        {Mutare.Ecto, repo: MyApp.Repo, families: [:persistence], as: :writes},
+        {Mutare.Ecto, repo: MyApp.Repo}
+      ]
+
+      assert [_ | _] = single = recorded(@plain, [{Mutare.Ecto, repo: MyApp.Repo}])
+      assert recorded(@plain, split) == single
+      assert names(@plain, split, "apply_action") == [:writes]
+      assert names(@plain, split, "on_conflict: :raise") == [:ecto]
+      assert names(@plain, split, "Ecto.Query.last") == [:ecto]
+
+      overlapping = [{Mutare.Ecto, repo: MyApp.Repo, as: :a}, {Mutare.Ecto, repo: MyApp.Repo}]
+      assert recorded(@plain, overlapping) == single
+      assert names(@plain, overlapping, "") == [:a]
+    end
+
+    @tag needs_core: :earlier_instances
+    test "an entry written twice records its mutants once" do
+      twice = [{Mutare.Ecto, repo: @both}, {Mutare.Ecto, repo: @both}]
+
+      assert recorded(@surface, twice) == recorded(@surface, [{Mutare.Ecto, repo: @both}])
+      assert recorded(@plain, twice) == recorded(@plain, [{Mutare.Ecto, repo: @both}])
     end
   end
 

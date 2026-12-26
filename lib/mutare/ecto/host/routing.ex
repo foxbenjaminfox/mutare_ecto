@@ -275,7 +275,7 @@ defmodule Mutare.Ecto.Host.Routing do
   defp clause_treatment(entry, types) do
     cond do
       Surface.from_clause?(entry.key, :hosted) -> condition_treatment(entry.value, types)
-      # Even a wrongly-`:hosted` entry weaves nothing: `Bound.literal?/1` is `Bound.bumps/1`
+      # Even a wrongly-`:hosted` entry weaves nothing: `Bound.literal?/1` is `Bound.tags/1`
       # non-emptiness, so a pin/expression bound that slipped through yields an empty target
       # list, and a hostable non-bound key is re-gated by `Surface` on the host side. An
       # *overridden* bound (`limit: 5, limit: 10`'s `5`) likewise routes `:hosted` by shape and

@@ -65,7 +65,7 @@ defmodule Mutare.Ecto.Host do
         case Surface.macro_kind(macro) do
           :condition -> condition_target(macro, args, context)
           :join -> join_target(args, context)
-          :clause -> bound_target(macro, args)
+          :clause -> bound_target(macro, args, context)
           # Unsubscribed kinds and names outside the owned surface.
           :dynamic -> []
           :raw -> []
@@ -89,7 +89,7 @@ defmodule Mutare.Ecto.Host do
         # A bound clause (`limit:`/`offset:`) weaves pin-only — no `dynamic/2` wrap, so no
         # bindings to accumulate.
         Surface.bound?(key) ->
-          bound_from_target(from, value, index)
+          bound_from_target(from, value, index, context)
 
         # A hosted predicate clause (`Condition.from_indices/1`, which reports its kind).
         # `Bindings.visible_to/2` owns the truncation offset (and why it includes the current
@@ -116,9 +116,9 @@ defmodule Mutare.Ecto.Host do
   # (`limit: 5, limit: 10`'s `5`) never reaches the query, so its bump would be equivalent
   # (`FromCall.effective_clause?/2`). It routed `:hosted` by shape and is declined here, exactly
   # as a non-hostable `on:` is — hostability is the host's call, not the classifier's.
-  defp bound_from_target(from, value, index) do
+  defp bound_from_target(from, value, index, context) do
     with true <- FromCall.effective_clause?(from, index),
-         [_ | _] = mutants <- Bound.bumps(value) do
+         [_ | _] = mutants <- Bound.bumps(value, context) do
       [Target.bound_from_clause(value, mutants, index)]
     else
       _ -> []
@@ -170,17 +170,17 @@ defmodule Mutare.Ecto.Host do
 
   # A plain clause macro is subscribed only for its bound value (`limit`/`offset` —
   # `Surface.bound?/1`); the bound is the **last argument** in both the direct and pipe forms
-  # (the same last-arg convention the clause mutators use). `Bound.bumps/1` is the single
+  # (the same last-arg convention the clause mutators use). `Bound.bumps/2` is the single
   # literal-integer guard (`Mutare.Ecto.Bound`), so a `^pinned`/expression bound yields no target
   # and the call degrades safely to raw. The same guard keeps this total without a fallback clause:
   # a degenerate `limit()` has `last_argument([]) == {nil, -1}`, no literal, so it yields no target
   # the same way (routing never marks it `:hosted` to begin with — `host_test.exs`'s totality case
   # pins that).
-  defp bound_target(macro, args) do
+  defp bound_target(macro, args, context) do
     {bound, index} = last_argument(args)
 
     with true <- Surface.bound?(macro),
-         [_ | _] = mutants <- Bound.bumps(bound) do
+         [_ | _] = mutants <- Bound.bumps(bound, context) do
       [Target.bound_argument(bound, mutants, index)]
     else
       _ -> []
