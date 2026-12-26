@@ -19,7 +19,7 @@ defmodule Mutare.Ecto.InterpolationTest do
   # Everything asserts through the public transform (`diffs`/`ecto_diffs`/`metamutant`), with
   # core's builtins in the run so "raw" means *nobody* mutates it — not merely "not the plugin".
 
-  @with_core [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}]]
+  @with_core [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]]
 
   # Every diff (any family) whose original or mutated rendering touches `substring`.
   defp diffs_touching(src, substring) do

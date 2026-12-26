@@ -7,7 +7,7 @@ defmodule Mutare.Ecto do
   Enable it with a module entry, adding `repo:` when Repo-call mutations are needed:
 
       # .mutare.exs
-      [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}]]
+      [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]]
 
   Listing it both registers the plugin's call routing (via `c:Mutare.CallRouting.call_routes/0`,
   discovered automatically) and enables its mutations. Query, changeset, and schema handling do

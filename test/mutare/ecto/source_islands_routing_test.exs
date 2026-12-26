@@ -144,7 +144,7 @@ defmodule Mutare.Ecto.SourceIslandsRoutingTest do
             {{Ecto.Query, :limit, 2, [:raw, :expression]}, false},
             {{Ecto.Query, :limit, 2, [:expression, :raw]}, true}
           ] do
-        opts = [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}], call_routes: [route]]
+        opts = [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}], call_routes: [route]]
 
         actual =
           Enum.any?(diffs(source, opts), fn {family, _, mutated} ->

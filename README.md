@@ -61,7 +61,7 @@ Enable it in `.mutare.exs`, naming your Repo when Repo-call mutations are needed
 # .mutare.exs
 [
   mutators: [
-    :all,                            # Mutare's built-ins for ordinary Elixir
+    :builtins,                       # Mutare's built-ins for ordinary Elixir
     {Mutare.Ecto, repo: MyApp.Repo}  # the Ecto surface
   ]
 ]
@@ -260,16 +260,20 @@ changeset value on a `validate_number` bound — so the notes are too, rather th
 string.
 
 `Mutare.Ecto.equivalence_sensitive_families/0` returns that set, and with `as:` you can group them
-under their own report name to separate "needs a boundary fixture" from "needs any test at all":
+under their own report name to separate "needs a boundary fixture" from "needs any test at all".
+The second entry takes the rest: two entries that both select a family each record its mutants.
 
 ```elixir
 # .mutare.exs
+sensitive = Mutare.Ecto.equivalence_sensitive_families()
+
 [
   mutators: [
-    :all,
+    :builtins,
     {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres],
-     families: Mutare.Ecto.equivalence_sensitive_families(), as: :ecto_boundary_null},
-    {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres]}
+     families: sensitive, as: :ecto_boundary_null},
+    {Mutare.Ecto, repo: MyApp.Repo, dialects: [:postgres],
+     families: {:default, except: sensitive}}
   ]
 ]
 ```

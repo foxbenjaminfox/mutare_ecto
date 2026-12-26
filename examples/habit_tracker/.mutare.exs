@@ -8,8 +8,8 @@
     "lib/habit_tracker/release.ex"
   ],
   # Just the Ecto surface, so the run stays focused on this library's mutators.
-  # Add `:all` to also bring in Mutare's built-ins (the streak arithmetic, the
-  # changeset literals, and so on) for a fuller picture.
+  # Add `:builtins` to also bring in Mutare's built-ins (the streak arithmetic,
+  # the changeset literals, and so on) for a fuller picture.
   mutators: [
     {Mutare.Ecto, repo: HabitTracker.Repo}
   ]

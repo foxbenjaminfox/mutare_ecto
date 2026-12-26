@@ -66,6 +66,22 @@ defmodule Mutare.Ecto.MultiInstanceTest do
 
       assert merged == single
     end
+
+    test "the README's sensitive-family split records each mutant once" do
+      sensitive = Mutare.Ecto.equivalence_sensitive_families()
+
+      split = [
+        {Mutare.Ecto, repo: MyApp.Repo, families: sensitive, as: :ecto_boundary_null},
+        {Mutare.Ecto, repo: MyApp.Repo, families: {:default, except: sensitive}}
+      ]
+
+      project = &Enum.sort(Enum.map(&1, fn site -> {site.range, site.mutated_code} end))
+      sites = sites(@src, mutators: split)
+
+      assert project.(sites) == project.(sites(@src))
+      assert [boundary] = Enum.filter(sites, &(&1.mutated_code =~ "u.age >= 18"))
+      assert boundary.mutator == :ecto_boundary_null
+    end
   end
 
   describe "a per-repo report split (two instances with their own repo: and as:)" do

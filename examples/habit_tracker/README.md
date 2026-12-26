@@ -63,7 +63,7 @@ The sandbox must be a *sibling* directory — the
 path dep).
 
 `.mutare.exs` enables just the Ecto plugin and excludes the CLI / boot glue, so
-the run is all about the data layer. (Add `:all` to also mutate the plain
+the run is all about the data layer. (Add `:builtins` to also mutate the plain
 Elixir — the streak arithmetic, the changeset literals — for a fuller picture.)
 
 ## What you'll see

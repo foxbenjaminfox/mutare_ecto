@@ -2,7 +2,7 @@ defmodule Mutare.Ecto.TestSupport do
   @moduledoc false
   # Shared helpers layered on `Mutare.Test` — core's public test surface for custom-mutator
   # projects. Each is a thin thread of the plugin's default configuration (the
-  # `{Mutare.Ecto, repo: …}` mutator and the `:all` shorthand) into the core helper of the same
+  # `{Mutare.Ecto, repo: …}` mutator) into the core helper of the same
   # shape (`diffs`/`diffs_for`/`assert_metamutant_compiles`/`metamutant_source`) — except `sites`,
   # which has no core counterpart (the `diffs` projections drop the Site) and reads
   # `Mutare.transform_string/2`'s result directly. Every remaining option (`:extensions`,
@@ -137,7 +137,7 @@ defmodule Mutare.Ecto.TestSupport do
   end
 
   @doc """
-  The `:mutators` list, expanding the `:all` shorthand and defaulting to the Ecto plugin alone.
+  The `:mutators` list, defaulting to the Ecto plugin alone.
 
   Defaulting to `[{Mutare.Ecto, repo: repo}]` — where `repo` is `opts[:repo]` or `MyApp.Repo` —
   keeps recorded mutations exactly the plugin's, with nothing from core's built-ins. The semantic
@@ -147,12 +147,7 @@ defmodule Mutare.Ecto.TestSupport do
   def mutators(opts) do
     repo = Keyword.get(opts, :repo, @repo)
 
-    opts
-    |> Keyword.get(:mutators, [{Mutare.Ecto, repo: repo}])
-    |> Enum.flat_map(fn
-      :all -> Mutare.Mutators.all()
-      other -> [other]
-    end)
+    Keyword.get(opts, :mutators, [{Mutare.Ecto, repo: repo}])
   end
 
   # Everything except `:mutators`/`:repo` (consumed by `mutators/1` above) rides through to

@@ -22,8 +22,8 @@ and Mutare copies the project into the sandbox before compiling the metamutant,
 so a sandbox anywhere else leaves that relative path dangling.
 
 `.mutare.exs` enables only the Ecto plugin (`{Mutare.Ecto, repo: Hello.Repo}`),
-so the run is small and focused; add `:all` to also mutate the plain Elixir in
-`greet/1`.
+so the run is small and focused; add `:builtins` to also mutate the plain Elixir
+in `greet/1`.
 
 ## What you'll see
 

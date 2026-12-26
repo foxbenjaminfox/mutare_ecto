@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The setup examples in the README and the module docs name Mutare's built-ins `:builtins`.
+  They named them `:all`, which Mutare rejects as an unknown mutator. The README's example
+  of reporting the equivalence-sensitive families under their own name listed them in both
+  entries, so each of their mutants was recorded twice; the second entry now takes
+  `{:default, except: sensitive}`.
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1` and `put_query_prefix/2`, and through

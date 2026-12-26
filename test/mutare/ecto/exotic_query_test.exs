@@ -451,7 +451,7 @@ defmodule Mutare.Ecto.ExoticQueryTest do
     end
 
     test "core mutators do not splice into the values/2 DSL arguments (no poisoned build)" do
-      opts = [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
+      opts = [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
       diffs = diffs(@values_src, opts)
 
       # Core's only contribution is the whole-def return-value family; nothing reaches inside
@@ -826,7 +826,7 @@ defmodule Mutare.Ecto.ExoticQueryTest do
 
       # With core's own families in play, the pin's *interior* Elixir (`threshold + 1`) is mutated
       # by core (arithmetic), delivered through the host's weave — while the SQL `>` stays ours.
-      opts = [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
+      opts = [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
       all_mutated = for {_mutator, _original, m} <- diffs(src, opts), do: m
 
       assert Enum.any?(all_mutated, &(&1 =~ "threshold - 1"))
@@ -861,7 +861,7 @@ defmodule Mutare.Ecto.ExoticQueryTest do
       end
       """
 
-      opts = [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
+      opts = [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
       value_mutated = for {_m, _o, mut} <- diffs(value_src, opts), do: mut
       exists_mutated = for {_m, _o, mut} <- diffs(exists_src, opts), do: mut
 

@@ -11,7 +11,7 @@ defmodule Mutare.Ecto.RootPinDeliveryTest do
 
   # The plugin plus core's builtins — a root pin's mutants are all core's (its SQL catalog is
   # empty), so without them nothing is hosted and there is no delivery to test.
-  @with_core [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}]]
+  @with_core [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]]
 
   # One interior per arm of Ecto's root dispatch, each carrying Elixir that core mutates (so the
   # condition really is hosted) and steered by `f` where the arm depends on a runtime choice.

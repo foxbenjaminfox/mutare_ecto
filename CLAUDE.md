@@ -297,7 +297,7 @@ Each is the conclusion; the canonical statement is in the named module.
   the recorded `Site`s (logical diffs + family names) and that the rendered metamutant compiles.
   Helpers: `Mutare.Ecto.TestSupport` (`diffs`, `ecto_diffs`, `assert_compiles`, `metamutant`).
   Test mutators **default to the Ecto plugin alone** (`{Mutare.Ecto, repo: MyApp.Repo}`), so
-  recorded mutations are exactly the plugin's — pass `mutators: [:all, …]` to include core's.
+  recorded mutations are exactly the plugin's — pass `mutators: [:builtins, …]` to include core's.
 - The semantic suite (`Mutare.Ecto.SemanticCases`, instantiated per engine — see
   [the engines section](#the-semantic-suites-engines-sqlite-always-postgres-opt-in)) proves a
   recorded mutant is **live**: it compiles the metamutant, flips `:persistent_term`'s

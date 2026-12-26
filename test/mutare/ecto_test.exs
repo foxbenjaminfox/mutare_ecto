@@ -81,7 +81,7 @@ defmodule Mutare.EctoTest do
       end
       """
 
-      all = [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+      all = [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
 
       refute Enum.any?(diffs(src, mutators: all), fn {mutator, original, _mutated} ->
                mutator in [:list, :atom] and original in ["[u]", "asc:"]
@@ -109,7 +109,7 @@ defmodule Mutare.EctoTest do
       end
       """
 
-      assert_compiles(src, mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}])
+      assert_compiles(src, mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}])
     end
   end
 
@@ -122,7 +122,7 @@ defmodule Mutare.EctoTest do
       end
       """
 
-      mutators = [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+      mutators = [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
 
       # The `>` inside the where is never mutated in place (it would poison): Relational
       # must not have fired. The whole-query families (Ecto where-drop, ReturnValue) still do.

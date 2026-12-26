@@ -20,7 +20,7 @@ defmodule Mutare.Ecto.ExoticRobustnessTest do
   @plugin_all [
     mutators: [{Mutare.Ecto, repo: MyApp.Repo, families: :all, dialects: [:postgres, :mysql]}]
   ]
-  @with_core [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
+  @with_core [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
 
   @corpus [
     kitchen_sink_from: """

@@ -250,7 +250,7 @@ defmodule Mutare.Ecto.StaticConditionTest do
       end
       """
 
-      # Core's arithmetic family alone beside the plugin: under `:all`, `:return_value` would
+      # Core's arithmetic family alone beside the plugin: under `:builtins`, `:return_value` would
       # swap the function's result for `nil`, a mutant that was never going to be a queryable.
       opts = [mutators: [Mutare.Mutators.Arithmetic, {Mutare.Ecto, repo: MyApp.Repo}]]
 
@@ -458,7 +458,7 @@ defmodule Mutare.Ecto.StaticConditionTest do
       for src <- [@filter_having, standalone] do
         mutateds =
           src
-          |> diffs(mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}])
+          |> diffs(mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}])
           |> Enum.map(fn {_family, _original, mutated} -> mutated end)
 
         refute Enum.any?(mutateds, &(&1 =~ ~r/mutare:|:mutare =>/))
@@ -484,9 +484,9 @@ defmodule Mutare.Ecto.StaticConditionTest do
       # Such a declaration sends a *predicate* to the fallback (the describe below); a filter in
       # the same position stays core's, per pair — whether it is written in a `from`, as a
       # condition macro's argument, or as a join's `on:`.
-      every_family = [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
+      every_family = [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
 
-      # The build narrows core to the integer family: `:all` would also mutate the test's own
+      # The build narrows core to the integer family: `:builtins` would also mutate the test's own
       # `{index, …}` wrapper, which the build unwraps.
       pair_value = [
         mutators: [

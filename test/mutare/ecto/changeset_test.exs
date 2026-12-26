@@ -186,7 +186,7 @@ defmodule Mutare.Ecto.ChangesetTest do
 
     test "the exotic pipeline's metamutant compiles (closures survive the weave)" do
       assert_compiles(@exotic_src)
-      assert_compiles(@exotic_src, mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}])
+      assert_compiles(@exotic_src, mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}])
     end
   end
 

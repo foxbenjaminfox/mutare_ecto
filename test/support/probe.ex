@@ -180,7 +180,7 @@ defmodule Mutare.Ecto.Probe do
 
   defp sets(repo) do
     plugin = {Mutare.Ecto, repo: repo, families: :all}
-    [{"ecto", [plugin]}, {"all", [:all, plugin]}]
+    [{"ecto", [plugin]}, {"all", [:builtins, plugin]}]
   end
 
   defp probe_set(repo, source, natively, {set, mutators}) do

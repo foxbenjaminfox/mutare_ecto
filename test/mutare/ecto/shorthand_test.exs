@@ -12,13 +12,13 @@ defmodule Mutare.Ecto.ShorthandTest do
   # core's per-keyword-pair routing + `:interpolated` extensions; here we assert the routing the
   # plugin emits and the end-to-end behaviour (value mutated, keys raw, metamutant compiles).
 
-  @all [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+  @all [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
 
   # Core's families plus **every** plugin family. The plugin's string/atom/boolean literal arms are
   # opt-in, so under the default families a predicate catalog wrongly let loose on `[active: true]`
   # finds nothing and the mistake stays invisible; with them on it flips the value and renames the
   # column. The ownership tests below run under this set so nothing hides.
-  @every_family [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]
+  @every_family [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]
 
   # A pipe stage is read as the direct call core hands over, the query argument 0.
   defp routing(code) do

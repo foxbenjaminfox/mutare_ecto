@@ -31,7 +31,7 @@ defmodule Mutare.Ecto.SpellingCases do
 
       # The run's mutators for a fixture that needs core's families beside the plugin's — a
       # keyword-shorthand value, a pin's interior, and an upstream expression are all core's.
-      @with_core [mutators: [:all, {Mutare.Ecto, repo: @repo}]]
+      @with_core [mutators: [:builtins, {Mutare.Ecto, repo: @repo}]]
 
       # Compile one spelling: a module whose `q/0` is `body`, with `helpers` (further defs the
       # body calls — a query another function builds) beside it. Every fixture is compiled under

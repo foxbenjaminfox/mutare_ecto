@@ -1029,7 +1029,7 @@ defmodule Mutare.Ecto.HostTest do
       end
       """
 
-      with_core = [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+      with_core = [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
       assert {:boolean, "true", "false"} in diffs(src, mutators: with_core)
       assert metamutant(src, mutators: with_core) =~ ~r/where: \[\s*active:\s*\^case/
       assert_compiles(src, mutators: with_core)
@@ -1616,7 +1616,7 @@ defmodule Mutare.Ecto.HostTest do
       end
       """
 
-      all = [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+      all = [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
       diffs = diffs(src, mutators: all)
 
       # Core's literal family mutates the value, `^`-pinned; the column key and the written
@@ -1682,7 +1682,7 @@ defmodule Mutare.Ecto.HostTest do
     # mutations of a *computed* query must stay reachable through the stage exactly as a bare
     # variable's or a nested `from(…)`'s are, and the direct and piped forms must agree. Only a
     # structural queryable stays raw.
-    @with_core [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+    @with_core [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
 
     test "a computed query's interior is mutated by core, in the direct form as in the piped" do
       for call <- [

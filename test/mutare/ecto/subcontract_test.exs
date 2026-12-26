@@ -23,7 +23,7 @@ defmodule Mutare.Ecto.SubcontractTest do
   #     core families in the run, a plain-Elixir interior simply produces nothing.
 
   # The plugin plus core's builtins — the sub-contract needs core families to contract *to*.
-  @with_core [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}]]
+  @with_core [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]]
 
   # Identify islands by their source spans: their reports now name the actual inner
   # mutation, with no pin or enclosing query in the diff.
@@ -841,7 +841,7 @@ defmodule Mutare.Ecto.SubcontractTest do
     # arms leave the written `:score` alone, while the logic that *computes* a name stays core's.
 
     # Every literal arm in the run: core's, and the plugin's opt-in string/atom/boolean arms.
-    @all_arms [mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
+    @all_arms [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo, families: :all}]]
 
     defp condition_src(condition) do
       """
@@ -1328,7 +1328,7 @@ defmodule Mutare.Ecto.SubcontractTest.Runtime do
       end
       """
 
-      # The core families that reach a pin's interior — by name, because `:all` also carries
+      # The core families that reach a pin's interior — by name, because `:builtins` also carries
       # `:return_value`, whose `nil` body is no queryable to build.
       core = [:arithmetic, :integer, :relational, :logical, :string, :atom]
 

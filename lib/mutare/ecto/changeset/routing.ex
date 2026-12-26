@@ -4,7 +4,7 @@ defmodule Mutare.Ecto.Changeset.Routing do
   (`Mutare.Ecto.Changeset.stages/0` — every validator, constraint, and Repo-time hook it can
   drop) — the changeset counterpart of the query classifier `Mutare.Ecto.Host.Routing`. Nothing
   here is hosted; the classifier only holds back from core's families the positions where a
-  core swap would be a **crash, not a mutant**, so a run that lists the plugin next to `:all`
+  core swap would be a **crash, not a mutant**, so a run that lists the plugin next to `:builtins`
   reports no crasher in a changeset stage. The test of each pin is Ecto's own handling of the
   swapped value:
 

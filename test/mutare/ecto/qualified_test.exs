@@ -16,7 +16,7 @@ defmodule Mutare.Ecto.QualifiedTest do
   # mutator set — the original crash — and (2) the qualified/aliased forms produce the *same logical*
   # mutations as the bare form.
 
-  @all [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+  @all [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
 
   # Strip the module qualifier so a qualified/aliased diff compares equal to its bare twin — the
   # only legitimate difference between the forms is the `Ecto.Query.`/`Q.` prefix on the rewritten

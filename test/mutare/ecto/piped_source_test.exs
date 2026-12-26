@@ -7,7 +7,7 @@ defmodule Mutare.Ecto.PipedSourceTest do
   # plugin as argument 0 of the direct call — core hands a pipe stage over as the call it is
   # sugar for — so the piped and direct spellings route, host, rewrite and report alike.
 
-  @with_core [:all, {Mutare.Ecto, repo: MyApp.Repo}]
+  @with_core [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]
 
   test "direct and piped from keep a computed source's upstream mutations" do
     upstream = "MyApp.Post |> where([p], p.views > ^(n + 1))"
@@ -242,7 +242,7 @@ defmodule Mutare.Ecto.PipedSourceTest.Runtime do
       end
       """
 
-      sites = sites(source, mutators: [:all, {Mutare.Ecto, repo: MyApp.Repo}])
+      sites = sites(source, mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}])
       refute Enum.any?(sites, &(&1.mutator in [:atom, :integer]))
 
       # Whole-query return-value mutants can intentionally stop being queryables.
