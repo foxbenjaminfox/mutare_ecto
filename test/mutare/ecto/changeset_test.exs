@@ -133,6 +133,33 @@ defmodule Mutare.Ecto.ChangesetTest do
       assert Enum.any?(hooks, &stage_drop?(&1, "optimistic_lock"))
     end
 
+    test "a dropped optimistic_lock keeps the conversion to a changeset" do
+      # `optimistic_lock/3` accepts a schema struct and returns a changeset. Collapsed to its
+      # argument, the next stage would be handed the struct and raise, whatever the tests check.
+      source = """
+      defmodule Lock do
+        import Ecto.Changeset
+        def update(post), do: post |> optimistic_lock(:views) |> put_change(:title, "new")
+      end
+      """
+
+      specs = [{Mutare.Ecto, repo: MyApp.Repo, families: [:hook_drop]}]
+
+      assert [{"optimistic_lock(:views)", "Elixir.Ecto.Changeset.change()"}] =
+               ecto_diffs(source, mutators: specs)
+
+      {[module], [site]} = Mutare.Test.compile_metamutant(source, specs)
+
+      for post <- [%MyApp.Post{views: 1}, Ecto.Changeset.change(%MyApp.Post{views: 1})] do
+        locked = Mutare.Test.with_active_mutant(0, fn -> module.update(post) end)
+        assert locked.filters == %{views: 1}
+        assert [_bump] = locked.prepare
+
+        dropped = Mutare.Test.with_active_mutant(site.id, fn -> module.update(post) end)
+        assert dropped == %{locked | filters: %{}, prepare: []}
+      end
+    end
+
     test "the hooks are NOT in :validation_drop" do
       validators =
         ecto_diffs(@hook_src,

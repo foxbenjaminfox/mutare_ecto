@@ -18,7 +18,11 @@ defmodule Mutare.Ecto.Changeset do
       compile-safe and changeset-shape-preserving, but the gap it surfaces is "this side effect /
       concurrency guard is never asserted", a different question — so it gets its own family.
 
-  `Mutare.Ecto.StageDrop` collapses the call to its changeset argument.
+  `Mutare.Ecto.StageDrop` collapses the call to its changeset argument. `optimistic_lock` is the
+  one stage that also accepts a schema struct, which it turns into a changeset, so its drop
+  keeps that conversion: `post |> optimistic_lock(:lock_version)` →
+  `post |> Ecto.Changeset.change()`. A changeset passes through `change/1` unchanged, and the
+  stages after the lock still receive one, so the mutant differs only by the lock.
   """
 
   alias Mutare.Ecto.{Context, StageDrop}
@@ -55,7 +59,14 @@ defmodule Mutare.Ecto.Changeset do
   @spec mutations(Macro.t(), Context.t()) :: [Mutare.Ecto.Tag.t()]
   @impl Mutare.Ecto.SubMutator
   def mutations(node, %Context{}),
-    do: StageDrop.mutations(node, Ecto.Changeset, &family/1)
+    do: StageDrop.mutations(node, Ecto.Changeset, &family/1, &passthrough/2)
+
+  @changeset Mutare.AST.absolute_alias([:Ecto, :Changeset])
+
+  defp passthrough(:optimistic_lock, threaded),
+    do: Mutare.AST.remote_call(@changeset, :change, [threaded])
+
+  defp passthrough(_fun, threaded), do: threaded
 
   defp family(fun) when fun in @droppable, do: :validation_drop
   defp family(fun) when fun in @hooks, do: :hook_drop

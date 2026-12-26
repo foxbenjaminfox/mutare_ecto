@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   records Mutare's built-in mutants of a pinned expression once per entry. In
   `where: u.age > ^(min + 1)`, each built-in mutant of `min + 1` was recorded, and run, twice
   under two entries.
+- Dropping an `optimistic_lock` leaves a changeset behind
+  (`post |> optimistic_lock(:lock_version)` → `post |> Ecto.Changeset.change()`). Given a
+  schema struct, the dropped stage passed the struct on, and the next changeset function
+  raised, so any test reaching the pipeline killed the mutant whether or not it checked the
+  lock.
 - Keyword filters follow the schema through piped and nested query stages, so instrumentation
   no longer sends a custom column's literal through an extra cast. The schema is also followed
   through `exclude/2`, `first`, `last`, `reverse_order/1`, `put_query_prefix/2` and
