@@ -19,13 +19,12 @@ defmodule Mutare.Ecto.Bound do
   # `literal?/1`, defined as `tags/1` being non-empty, so routing and host agree **by
   # definition**: a value routes `:hosted` exactly when the host has a bump to weave for it, and
   # there is no second encoding of "literal integer" to drift. (An entry of the plugin weaves
-  # none where an earlier entry takes the family — `bumps/2`.) A `^pinned` bound is left raw. For
-  # a pinned *variable* (`limit: ^page_size`) that loses nothing: the value is mutated where it
-  # is bound, in ordinary Elixir. An expression written inside the pin (`limit: ^(page_size +
-  # 1)`) is mutated by nobody — a raw position is not sub-contracted (`Mutare.Ecto.Island`). So
-  # is an *overridden* bound left raw — `limit: 5, limit: 10`'s `5`, which Ecto never puts in the
-  # query (`Mutare.Ecto.AST.FromCall.effective_clause?/2`): both arms of the family skip it, the
-  # host declining its bump and `Mutare.Ecto.Query` its drop.
+  # none where an earlier entry takes the family — `bumps/2`.) A `^pinned` bound has no bump:
+  # its interior is Elixir, which the classifier routes to core (`limit: ^(page_size + 1)`, and
+  # `limit: ^5` too — `Mutare.Ecto.Host.Routing` "Pinned values"). An *overridden* bound is
+  # left alone — `limit: 5, limit: 10`'s `5`, which Ecto never puts in the query
+  # (`Mutare.Ecto.AST.FromCall.effective_clause?/2`): both arms of the family skip it, the host
+  # declining its bump and `Mutare.Ecto.Query` its drop.
 
   alias Mutare.Ecto.{AST, Context, Tag}
 

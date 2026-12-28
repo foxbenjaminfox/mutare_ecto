@@ -177,7 +177,7 @@ Each row is role + the rule(s) that module is the **home** for.
 | `resolved.ex` | resolves the call's raw/hosted regions through `Mutare.Analyze.resolve/2` at the dispatcher and host boundaries so the SQL catalogs can identify nested calls and read their routes |
 | `tag.ex` | `%Tag{family, node, label, attribution, repo}` — the one shape every producer emits; `to_mutations/2`, the only way a tag becomes a mutation (it drops what an earlier entry takes); home of what the `attribution` field means |
 | `host.ex` | selector-host coordinator (bucket 3): a hosted call → `Target`s |
-| `host/routing.ex` | `route_arguments/1`, the per-argument classifier; home of the routing rationale (`:hosted`/`:expression`/`:raw`/`:interpolated`/`{:keyword, …}`) and of which keyword-pair values interpolate (a column typed so that `cast/1` keeps the literal) |
+| `host/routing.ex` | `route_arguments/1`, the per-argument classifier; home of the routing rationale (`:hosted`/`:expression`/`:raw`/`:interpolated`/`{:keyword, …}`), of which keyword-pair values interpolate (a column typed so that `cast/1` keeps the literal), and of which pins outside a condition are core's (a value that *is* a pin and a parameter — a bound, a shorthand pair value — routed `:interpolated`, which core descends; an overridden one stays raw) |
 | `host/condition.ex` | `shape/1`, the one predicate-versus-keyword-filter classification routing, hosting (the weave and its `StaticCondition` fallback) and the subquery recursion share, reporting a predicate's kind (`:expression` / `:root_pin`) for `Target` to deliver by; `locate/2`, `from_indices/1`, `locate_on/1` — where a host-owned predicate sits, shared by the weave and its fallback; home of the hosted-condition shapes and of the located-by-position rule — a condition's binding declaration is read from its arity-determined slot, never searched for, and is one of *written* / *omitted* / *uninterpretable* |
 | `host/bindings.ex` | interprets binding declarations and renders the list a woven `dynamic/2` re-declares, as `{:ok, declarations} \| :error`; home of join placement (the join-slot rule: every join, whether a `from` join clause or the one a standalone `join/4,5` adds, holds one positional slot, an unnamed one re-declaring as `_`; and the `...` anchor rule) and of source-binding discovery |
 | `host/catalog.ex` | the own-catalog + island mutants for one hosted condition |
@@ -239,7 +239,9 @@ Each is the conclusion; the canonical statement is in the named module.
 - **A pin moves a value out of the SQL, not out of the position it fills.** `field(p, ^:score)`
   still names a column, so an interior is never handed to core as unconstrained data: the walk
   reports each pin's role (`Mutare.Ecto.Fragment`), and `Mutare.Ecto.Island.Policy` holds the
-  literals that role makes structure while the logic computing them stays core's.
+  literals that role makes structure while the logic computing them stays core's. Outside a
+  condition only a pin whose role holds nothing may go to core by route, around that policy
+  (`Mutare.Ecto.Host.Routing`).
 - **A nested author macro may invent its own argument syntax — descend only into `:expression`**
   (or a non-macro node); every other routing is left raw. A reader that concludes something from
   what it did *not* see (no alias read, no aggregate, not `true`) counts any call Ecto may be

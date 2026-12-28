@@ -7,10 +7,13 @@ defmodule Mutare.Ecto.InterpolationTest do
   # pin can appear" × "who owns it". The island sub-contract inside a hosted condition has its
   # own file (`subcontract_test.exs`); this one pins everything *around* it:
   #
-  #   * a pin in a **non-hosted** clause position (`limit:`, `order_by:`, a shorthand pair
-  #     value, a `from`/`join` source) is whole-value raw — the plugin's catalogs stop at it and
-  #     core keeps DSL data raw, so its inline interior is nobody's (a pinned *variable* is
-  #     mutated upstream where it is bound, as always);
+  #   * a pin that is a **parameter** outside a hosted condition — a bound (`limit:`/`offset:`),
+  #     a shorthand pair value — is routed `:interpolated`: core mutates its interior where it
+  #     is written, as it would the same code bound to a variable first;
+  #   * a pin Ecto reads as **structure** (`order_by:`, `group_by:`), and a `from`/`join`
+  #     source, is whole-value raw — the plugin's catalogs stop at it and core keeps DSL data
+  #     raw, so its inline interior is nobody's (a pinned *variable* is mutated upstream where
+  #     it is bound, as always);
   #   * a pinned **source** never blocks the machinery around it — the hosted condition still
   #     weaves, and the whole-`from` rewrites re-emit the pin byte-for-byte;
   #   * a bare pin as a **boolean operand** of a hosted condition rides the weave raw while the
@@ -28,11 +31,46 @@ defmodule Mutare.Ecto.InterpolationTest do
         do: {mutator, original, mutated}
   end
 
-  describe "a pin in a non-hosted clause position is whole-value raw" do
-    test "a pinned limit/offset interior is nobody's — even with core in the run" do
-      # The plugin's Bound bump targets a *written* integer (query_test pins that half); the
-      # pin's inline interior is likewise untouched by core, whose DSL routing keeps every
-      # non-hosted `from` value raw. Only the clause drop mentions it — re-emitted verbatim.
+  # Core's families without `:return_value`, whose `nil` for a whole query is no queryable to
+  # build.
+  @building [mutators: [{:builtins, except: [:return_value]}, {Mutare.Ecto, repo: MyApp.Repo}]]
+
+  # The diffs core's families record, the whole-body `:return_value` ones aside.
+  defp core_diffs(src, opts \\ @with_core) do
+    for {mutator, original, mutated} <- diffs(src, opts),
+        mutator not in [:ecto, :return_value],
+        do: {mutator, original, mutated}
+  end
+
+  describe "a pin that is a parameter is core's, in the pin as written" do
+    test "a pinned limit/offset interior, in both spellings" do
+      for body <- [
+            ~S|from(u in "users", limit: ^(n + 1), offset: ^(page * n), select: u.id)|,
+            ~S'"users" |> limit(^(n + 1)) |> offset(^(page * n)) |> select([u], u.id)'
+          ] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q(n, page), do: #{body}
+        end
+        """
+
+        assert Enum.sort(core_diffs(src)) == [
+                 {:arithmetic, "n + 1", "n - 1"},
+                 {:arithmetic, "page * n", "page / n"},
+                 {:integer, "1", "0"},
+                 {:integer, "1", "2"}
+               ]
+
+        # Core's selector sits inside the pin the source wrote; nothing re-pins it.
+        assert metamutant(src, @with_core) =~ ~r/\^\(?case mutare_active do/
+        refute metamutant(src, @with_core) =~ "^^"
+
+        assert_builds(src, & &1.q(2, 3), @building)
+      end
+    end
+
+    test "the bound's own drop still fires around the pin, re-emitting it verbatim" do
       src = """
       defmodule M do
         import Ecto.Query
@@ -40,17 +78,133 @@ defmodule Mutare.Ecto.InterpolationTest do
       end
       """
 
-      refute Enum.any?(diffs(src, @with_core), fn {_m, _o, mutated} ->
-               mutated =~ "n - 1" or mutated =~ "n + 2" or mutated =~ "n + 0"
-             end)
-
-      # The whole-`from` bound drop still fires around the raw pin — now reported clause-level as
-      # the delete of the limit value, which re-emits the pin verbatim as its `original`.
       assert {"^(n + 1)", ""} in ecto_diffs(src, @with_core)
-
       assert_compiles(src, @with_core)
     end
 
+    test "a pinned literal bound is core's integer, not the plugin's bump" do
+      src = """
+      defmodule M do
+        import Ecto.Query
+        def q, do: from(u in "users", limit: ^5, select: u.id)
+      end
+      """
+
+      assert Enum.sort(core_diffs(src)) ==
+               [{:integer, "5", "0"}, {:integer, "5", "4"}, {:integer, "5", "6"}]
+
+      assert ecto_diffs(src, @with_core) == [{"^5", ""}]
+    end
+
+    test "an overridden pinned bound is left alone: it never reaches the query" do
+      # `limit: ^(a + 1)` is replaced at compile time and `a + 1` is never evaluated, so every
+      # mutant of it would be equivalent. The effective occurrence keeps its own.
+      src = """
+      defmodule M do
+        import Ecto.Query
+        def q(a, b), do: from(u in "users", limit: ^(a + 1), limit: ^(b * 2), select: u.id)
+      end
+      """
+
+      assert Enum.sort(core_diffs(src)) == [
+               {:arithmetic, "b * 2", "b / 2"},
+               {:integer, "2", "0"},
+               {:integer, "2", "1"},
+               {:integer, "2", "3"}
+             ]
+
+      assert_builds(src, & &1.q(1, 2), @building)
+    end
+
+    test "a pinned shorthand pair value, beside a scalar sibling core pins itself" do
+      # The per-pair routing (`{:keyword, …}`): both values are `:interpolated`. The written
+      # scalar is mutated and `^`-pinned by core's delivery; the pinned value is descended, its
+      # own `^` kept.
+      for body <- [
+            ~S|from(u in "users", where: [age: ^(n + 1), active: true], select: [:id])|,
+            ~S'"users" |> where(age: ^(n + 1), active: true) |> select([:id])',
+            ~S|from(u in "users", join: p in "posts", on: [user_id: ^(n + 1), published: true], select: [:id])|
+          ] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q(n), do: #{body}
+        end
+        """
+
+        assert Enum.sort(core_diffs(src)) == [
+                 {:arithmetic, "n + 1", "n - 1"},
+                 {:boolean, "true", "false"},
+                 {:integer, "1", "0"},
+                 {:integer, "1", "2"}
+               ]
+
+        # …and the select field-name atoms stay structural, not sentinel-swapped.
+        refute Enum.any?(diffs(src, @with_core), fn {_m, _o, mutated} -> mutated =~ ":mutare]" end)
+
+        assert_builds(src, & &1.q(2), @building)
+      end
+    end
+
+    test "the pins mutate once, whatever delivers the conditions beside them" do
+      # A woven condition, one rebuilt whole-call (the literal `true` after it), and a keyword
+      # filter beside a hosted predicate, which core offers to the host whole: in each, the
+      # pinned interiors are core's alone, recorded once.
+      for body <- [
+            ~S|from(u in "users", where: u.age > 3, limit: ^(n + 1), select: u.id)|,
+            ~S|from(u in "users", where: u.age > 3, where: true, limit: ^(n + 1), select: u.id)|,
+            ~S|from(u in "users", where: u.age > 3, where: [score: ^(n + 1)], select: u.id)|,
+            ~S'"users" |> where([u], u.age > 3) |> where(score: ^(n + 1)) |> select([u], u.id)'
+          ] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q(n), do: #{body}
+        end
+        """
+
+        assert Enum.sort(core_diffs(src)) == [
+                 {:arithmetic, "n + 1", "n - 1"},
+                 {:integer, "1", "0"},
+                 {:integer, "1", "2"}
+               ]
+
+        assert {"u.age > 3", "u.age >= 3"} in ecto_diffs(src, @with_core)
+        assert_builds(src, & &1.q(2), @building)
+      end
+    end
+
+    test "listed more than once, the plugin still records each of core's mutants once" do
+      # The route is core's to follow, once per call, however many entries declare it — unlike
+      # the island relay, which one entry must be chosen to make.
+      src = """
+      defmodule M do
+        import Ecto.Query
+        def q(n), do: from(u in "users", where: [age: ^(n + 1)], limit: ^(n * 2), select: u.id)
+      end
+      """
+
+      split = [
+        mutators: [
+          :builtins,
+          {Mutare.Ecto, repo: MyApp.Repo, families: [:bound], as: :paging},
+          {Mutare.Ecto, repo: MyApp.Repo}
+        ]
+      ]
+
+      assert Enum.sort(core_diffs(src, split) -- [{:paging, "^(n * 2)", ""}]) == [
+               {:arithmetic, "n * 2", "n / 2"},
+               {:arithmetic, "n + 1", "n - 1"},
+               {:integer, "1", "0"},
+               {:integer, "1", "2"},
+               {:integer, "2", "0"},
+               {:integer, "2", "1"},
+               {:integer, "2", "3"}
+             ]
+    end
+  end
+
+  describe "a pin Ecto reads as structure is whole-value raw" do
     test "pinned order_by/group_by values are whole-value raw" do
       src = """
       defmodule M do
@@ -79,29 +233,6 @@ defmodule Mutare.Ecto.InterpolationTest do
       assert Enum.all?(rest, fn {mutator, original, _mutated} ->
                mutator == :return_value and original == whole_body
              end)
-
-      assert_compiles(src, @with_core)
-    end
-
-    test "a pinned shorthand pair value stays raw while a scalar sibling interpolates" do
-      # The per-pair routing (`{:keyword, …}`): a *scalar* shorthand value is `:interpolated`
-      # (core's literal families mutate it, `^`-pinned by core's delivery), while a pinned or
-      # compound value is `:raw` — its interior is nobody's. Both halves in one clause list.
-      src = """
-      defmodule M do
-        import Ecto.Query
-        def q(n), do: from(User, where: [age: ^(n + 1), active: true], select: [:id])
-      end
-      """
-
-      mutateds = for {_m, _o, mutated} <- diffs(src, @with_core), do: mutated
-
-      # The scalar sibling is core's (`true` → `false`)…
-      assert "false" in mutateds
-      # …the pinned value's interior is not (no bump of `n + 1`).
-      refute Enum.any?(mutateds, &(&1 =~ "n + 2" or &1 =~ "n - 1" or &1 =~ "n + 0"))
-      # …and the select field-name atoms stay structural, not sentinel-swapped.
-      refute Enum.any?(mutateds, &(&1 =~ ":mutare]"))
 
       assert_compiles(src, @with_core)
     end

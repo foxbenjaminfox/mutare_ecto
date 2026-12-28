@@ -69,9 +69,9 @@ defmodule Mutare.Ecto.ShorthandTest do
                  [:expression, :raw, {:keyword, [:interpolated]}]
       end
 
-      # The pair-value exclusions are the same ones (`pair_treatment/3`).
-      assert routing(~s|where(q, [p], a: ^v, b: 5)|) ==
-               [:expression, :raw, {:keyword, [:raw, :interpolated]}]
+      # The pair values route by the same rule (`pair_treatment/3`).
+      assert routing(~s|where(q, [p], a: ^v, b: nil, c: 5)|) ==
+               [:expression, :raw, {:keyword, [:interpolated, :raw, :interpolated]}]
     end
 
     test "a piped clause macro's visible first argument is never :expression" do
@@ -385,8 +385,8 @@ defmodule Mutare.Ecto.ShorthandTest do
     # not: the host reads the classifier's own decision (`Host.Condition.shape/1`).
 
     # Shorthand values: a numeric (the default-on literal arm), a boolean and a string (opt-in
-    # arms), several pairs, and a pinned value — whose interior is nobody's (`pair_treatment/3`
-    # routes it raw), so the host must not sub-contract it to core either.
+    # arms), several pairs, and a pinned value — whose interior is core's by its route
+    # (`pair_treatment/3`), so the host must not sub-contract it to core as well.
     @shorthands [
       ~s|[score: 5]|,
       ~s|[active: true]|,
@@ -429,8 +429,9 @@ defmodule Mutare.Ecto.ShorthandTest do
     # each `key:` value, in any `from`, that carries a selector and names the shorthand's first
     # column — with the mutant ids, the one thing a sibling legitimately shifts, blanked out. Read
     # off the metamutant's AST, so layout never matters. A per-pair delivery is
-    # `[score: ^case … end]`; the predicate host's would be `^case … dynamic([p], score: 5) … end`;
-    # a shorthand nobody mutates (a lone pinned value) has no woven rendering at all.
+    # `[score: ^case … end]`; the predicate host's would be `^case … dynamic([p], score: 5) … end`.
+    # With the plugin's families alone in the run, a lone pinned value has no woven rendering at
+    # all: its interior is core's.
     defp shorthand_delivery(src, key, shorthand) do
       [{column, _value} | _] = Code.string_to_quoted!(shorthand)
 

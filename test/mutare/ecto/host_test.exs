@@ -1839,17 +1839,18 @@ defmodule Mutare.Ecto.HostTest do
                [:raw, {:keyword, [:hosted]}]
     end
 
-    test "shorthand pair values: scalars pin, nil/interpolation/compound stay raw" do
+    test "shorthand pair values: scalars pin, a pin is descended, nil/compound stay raw" do
       assert routing(~s|where(q, name: "x", age: 5, tag: :a, active: true)|) ==
                [
                  :expression,
                  {:keyword, [:interpolated, :interpolated, :interpolated, :interpolated]}
                ]
 
-      # nil is an `IS NULL` (never `= nil`); `^v` is already interpolated; a list/field is compound
-      # — all raw. (Pins scalar_literal?'s nil exclusion and pair_treatment.)
+      # nil is an `IS NULL` (never `= nil`); a list/field is compound — raw. `^v` is already
+      # interpolated, and `:interpolated` is the route under which core descends it. (Pins
+      # scalar_literal?'s nil exclusion and pair_treatment.)
       assert routing(~s|where(q, a: nil, b: ^v, c: [1, 2], d: u.x)|) ==
-               [:expression, {:keyword, [:raw, :raw, :raw, :raw]}]
+               [:expression, {:keyword, [:raw, :interpolated, :raw, :raw]}]
     end
 
     test "condition macros (direct + piped) host the condition after the binding list" do
@@ -1912,12 +1913,37 @@ defmodule Mutare.Ecto.HostTest do
       assert routing("select(q |> base(), [u], u.id)") == [:expression, :raw, :raw]
     end
 
-    test "a literal bound routes :hosted (the pin-only bound bump); a non-literal stays raw" do
+    test "a literal bound routes :hosted (the pin-only bound bump), a pinned one :interpolated" do
       assert routing("limit(query, 10)") == [:expression, :hosted]
       assert routing("offset(query, 5)") == [:expression, :hosted]
-      # A pinned/expression bound has no literal to bump — raw, exactly as before.
-      assert routing("limit(query, ^n)") == [:expression, :raw]
+      # A pinned bound has no literal to bump: its interior is core's.
+      assert routing("limit(query, ^n)") == [:expression, :interpolated]
+      assert routing("offset(query, [p], ^(page * size))") == [:expression, :raw, :interpolated]
+      assert routing("q |> limit(^(n + 1))") == [:expression, :interpolated]
+      # Anything else is neither.
       assert routing("limit(query, n + 1)") == [:expression, :raw]
+      assert routing("limit(query, fragment(\"?\", ^n))") == [:expression, :raw]
+      # Only a bound: a pin Ecto reads as structure stays raw.
+      assert routing("order_by(query, ^ordering)") == [:expression, :raw]
+      assert routing("group_by(query, ^fields)") == [:expression, :raw]
+      assert routing("select(query, ^fields)") == [:expression, :raw]
+    end
+
+    test "a `from`'s pinned bound routes :interpolated only where it reaches the query" do
+      assert routing("from(User, limit: ^n, offset: ^(page * n))") ==
+               [:raw, {:keyword, [:interpolated, :interpolated]}]
+
+      # A last-wins key's earlier occurrence never reaches the query, so its interior's mutants
+      # would be equivalent — and no host stands behind `:interpolated` to decline it.
+      assert routing("from(User, limit: ^(a + 1), offset: ^b, limit: ^c)") ==
+               [:raw, {:keyword, [:raw, :interpolated, :interpolated]}]
+
+      assert routing("from(User, limit: ^(a + 1), limit: 5)") ==
+               [:raw, {:keyword, [:raw, :hosted]}]
+
+      # A pin Ecto reads as structure stays raw, and so does one nested in a clause value.
+      assert routing("from(User, order_by: ^ordering, group_by: ^fields, select: %{v: ^(n * 2)})") ==
+               [:raw, {:keyword, [:raw, :raw, :raw]}]
     end
 
     test "a piped clause macro routes as its direct twin" do

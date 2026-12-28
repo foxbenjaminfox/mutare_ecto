@@ -551,17 +551,37 @@ all six on the fixtures). In an outer `where` the projection is not aliased and 
 fragment fails natively. A missed mutant, not a wrong one. A candidate rule: a map key
 defines an alias too, except where the wrapper stands in an outer `where`.
 
-### Pins outside a condition are not sub-contracted
+### Pins outside a condition: only a root pin at a value position is core's
 
-`Mutare.Ecto.Island` sub-contracts a pin's interior to core from the two places that own a
-condition. Every other clause value is routed `:raw`, so `limit: ^(page_size + 1)`,
-`order_by: ^[asc: dynamic([p], p.a + p.b)]` and `select: %{v: ^(min * 2)}` have interiors nobody
-mutates, while the same code bound to a variable first is mutated where it is built. The
-delivery is not the obstacle: the interior is already behind a pin, so a selector `case` there
-is ordinary Elixir and poisons nothing. What is missing is an owner for the position —
-either the host taking these values as `:hosted` targets, one per pin (the root-pin and
-pin-only bound weaves in `Mutare.Ecto.Host.Target` are the precedent), or a core treatment
-meaning "raw, except beneath a `^`". The second is a core seam; consult before adding.
+Outside a condition, a pin's interior reaches core in two positions: a bound and a
+keyword-shorthand pair value, each routed `:interpolated` (`Mutare.Ecto.Host.Routing`; design
+history "Routing: a pinned bound and a pinned shorthand value are core's"). Every other clause
+value is still routed `:raw`, so `order_by: ^[asc: dynamic([p], p.a + p.b)]`,
+`group_by: ^(fields ++ [:x])` and `select: %{v: ^(min * 2)}` have interiors nobody mutates,
+while the same code bound to a variable first is mutated where it is built. Two different
+things are missing:
+
+  * **A pin Ecto reads as structure** (`order_by: ^…`, `group_by: ^…`, `select: ^…`,
+    `preload: ^…`) is the routed value, so `:interpolated` would reach it, but core would
+    then rename its fields and directions. It needs `Mutare.Ecto.Island.Policy`, which only
+    the island sub-contract applies, and so an owner that sub-contracts: the host taking the
+    value as a `:hosted` target (the root-pin and pin-only bound weaves in
+    `Mutare.Ecto.Host.Target` are the precedent).
+  * **A pin nested in a clause value** (`select: %{v: ^(min * 2)}`, `order_by: [asc: ^key]`)
+    is not the routed value, and core's `:interpolated` descends only where it is. Either the
+    host walks the value for its pins, as it does a condition, or core grows a treatment
+    meaning "raw, except beneath a `^`". The second is a core seam; consult before adding.
+
+The delivery is the obstacle in neither: the interior is already behind a pin, so a selector
+`case` there is ordinary Elixir and poisons nothing.
+
+Untried, and reachable by routing alone: an `update:`'s pinned values
+(`update: [set: [views: ^(n + 1)]]`), parameters two keyword levels down, which a nested
+`{:keyword, …}` treatment addresses.
+
+A pinned bound inside an inline subquery (`where: p.id in subquery(from c in C, limit:
+^(n + 1), …)`) sits in a hosted region, where core follows no route; it is unchanged by the
+above.
 
 ### Source routing agrees across direct and piped queries `[done]`
 
@@ -877,6 +897,42 @@ metadata stripped, so `^a`/`^a` and `u.x`/`u.x` are one member exactly as `1`/`1
 duplicate-free list is unchanged. The literal bumps *inside* a duplicated list are still per
 node (bumping one `1` of `[1, 1, 2]` to `2` gives `[2, 1, 2]`, the original set): rewriting every
 occurrence would be a multi-point rebuild the walk does not offer.
+
+### Routing: a pinned bound and a pinned shorthand value are core's
+
+`Mutare.Ecto.Island` sub-contracts a pin's interior to core from the places that own a
+condition, and every other clause value was routed `:raw`. So `limit: ^(page_size + 1)`,
+`offset: ^(page * size)` and `where: [age: ^(min + 1)]` had interiors nobody mutated, while the
+same code bound to a variable first was mutated where it was built. The limitation was
+recorded as needing an owner for the position: the host, or a new core treatment meaning "raw,
+except beneath a `^`".
+
+For a pin that is the whole routed value, core already had that treatment. `:interpolated`
+over a value that is itself a `^` pin analyzes the interior as ordinary Elixir and leaves the
+written pin in place (it exists so that a static `:interpolated` route does not abort on
+`where(q, total: ^(a + b))`), and `with_cte`'s `as: ^from(…)` was already routed through it.
+`Mutare.Ecto.Host.Routing` now routes a pinned bound and a pinned shorthand pair value the
+same way, in both spellings. What makes those two the whole of the change is the pin's role:
+both are query parameters, for which `Mutare.Ecto.Island.Policy` holds nothing, so going
+around the island seam loses no protection. The mutants are core's by the ordinary route, so
+no entry of the plugin relays them and the first-entry rule has nothing to decide.
+
+Two consequences were chosen rather than fallen into:
+
+  * **An overridden pinned bound stays raw** (`limit: ^(a + 1), limit: 5`). The host declines
+    an overridden *literal* bound after routing has marked it `:hosted`; nothing stands behind
+    `:interpolated` to decline, so the classifier asks
+    `Mutare.Ecto.AST.FromCall.effective_clause?/2` itself, which for that reason now reads a
+    bare clause list too.
+  * **A pinned literal is core's.** `limit: ^5` gets core's `:integer` mutants (`6`, `4`, `0`),
+    where the written `limit: 5` gets the plugin's `:bound` bump (`6`, `4`), and core keeps no
+    floor: `limit: ^0` yields `-1`, which `Mutare.Ecto.Bound` withholds from a written `0` as
+    invalid SQL. The alternative, reading a pinned literal as a written one, was rejected:
+    `page = 0; limit: ^page` gets core's `-1` already, and the rule being restored is that a
+    pin's interior mutates as the same code does outside it.
+
+What is still raw: deferred "Pins outside a condition: only a root pin at a value position is
+core's".
 
 ### Routing: the threaded query by form, not shape
 

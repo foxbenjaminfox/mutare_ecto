@@ -94,9 +94,15 @@ defmodule Mutare.Ecto.AST.FromCall do
   Only the `from` keyword form is in view: a bound repeated across a pipe
   (`q |> limit(5) |> limit(10)`) or across functions composes at runtime, where no single node
   sees both occurrences, so those stay mutated.
+
+  The rule reads the clause list alone, so the routing classifier asks it of the list
+  `parse_args/1` gives it, before there is a resolved call to normalize.
   """
-  @spec effective_clause?(t(), non_neg_integer()) :: boolean()
-  def effective_clause?(%__MODULE__{clauses: %KeywordList{entries: entries} = clauses}, index) do
+  @spec effective_clause?(t() | KeywordList.t(), non_neg_integer()) :: boolean()
+  def effective_clause?(%__MODULE__{clauses: clauses}, index),
+    do: effective_clause?(clauses, index)
+
+  def effective_clause?(%KeywordList{entries: entries} = clauses, index) do
     case Enum.drop(entries, index) do
       [%KeywordList.Entry{key: :with_ties, value: mode} | rest] ->
         enables_ties?(mode) and not Enum.any?(rest, &(&1.key == :limit))

@@ -333,7 +333,7 @@ defmodule Mutare.Ecto.QueryTest do
       """
 
       # No integer literal in the bound, so no bump target: the only diff is the whole-`from`
-      # drop, and the pinned bound is left raw (no woven selector in the limit position).
+      # drop, and the plugin weaves no selector of its own in the limit position.
       assert [{_original, mutated}] = ecto_diffs(src)
       refute mutated =~ "limit"
       refute metamutant(src) =~ ~r/limit:\s*\^case/

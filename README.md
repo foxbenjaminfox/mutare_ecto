@@ -183,11 +183,14 @@ Where an expression is written matters as well:
   aggregate. General clause drops and unwindowed scalar ordering are not composed there.
   A subquery inside a `from` binding (`from s in subquery(…)`) remains raw. Built first and
   passed by variable, the subquery gets ordinary query coverage.
-- **A `^` pin's interior** is ordinary Elixir, which Mutare's own families mutate when the pin
-  sits in a condition (`where: p.views > ^(min + 1)`). In any other clause — `limit:
-  ^(page_size + 1)`, `order_by: ^[asc: dynamic(…)]`, a `select` — the interior is left alone. An
-  expression or a `dynamic` bound to a variable first is mutated where it is built; the same
-  code written inside such a pin is not.
+- **A `^` pin's interior** is ordinary Elixir, which Mutare's own families mutate where the pin
+  is a query parameter: in a condition (`where: p.views > ^(min + 1)`), as a keyword-shorthand
+  value (`where: [views: ^(min + 1)]`), and as a `limit` or `offset`
+  (`limit: ^(page_size + 1)`), in either spelling. A pinned literal counts: `limit: ^5` gets
+  Mutare's integer mutants, where a written `limit: 5` gets `bound`'s. In any other clause —
+  `order_by: ^[asc: dynamic(…)]`, `group_by: ^fields`, a `select` — the interior is left alone.
+  An expression or a `dynamic` bound to a variable first is mutated where it is built; the
+  same code written inside such a pin is not.
 
 **A dropped stage can break the query rather than weaken it.** `q |> join(…)` → `q` is the query
 without the join only when nothing later needs what the stage provided. When a later stage

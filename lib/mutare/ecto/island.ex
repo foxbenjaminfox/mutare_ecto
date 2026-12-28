@@ -22,9 +22,12 @@ defmodule Mutare.Ecto.Island do
   # before it (`Mutare.Ecto.Context`'s `earlier`) — the first-entry rule
   # (`Mutare.Ecto.Config.taken?/3`) for a mutant no `families:` selects.
   #
-  # Only condition owners collect these islands. Pins in other clause values (a bound,
-  # ordering or projection) remain raw and unwalked, so moving an expression from a variable
-  # into such a pin changes coverage (NOTES "Pins outside a condition are not sub-contracted").
+  # Only condition owners collect these islands. Outside a condition, a pin that is a
+  # parameter and the whole routed value (a bound, a shorthand pair value) reaches core by its
+  # route instead, with no policy to apply (`Mutare.Ecto.Host.Routing` "Pinned values"). Pins
+  # in other clause values (an ordering or projection) remain raw and unwalked, so moving an
+  # expression from a variable into such a pin changes coverage (NOTES "Pins outside a
+  # condition: only a root pin at a value position is core's").
   # Structural filtering belongs to `Mutare.Ecto.Island.Policy`. A pin that stands as a window
   # function's count keeps the count's floor, read off the rebuilt condition by the rule the
   # plugin's own mutants answer to (`Mutare.Ecto.Window.count_guard/1`).

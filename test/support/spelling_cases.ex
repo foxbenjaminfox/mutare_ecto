@@ -195,6 +195,79 @@ defmodule Mutare.Ecto.SpellingCases do
         end
       end
 
+      describe "Same in both spellings — a pinned value (core's families, in the written pin)" do
+        # Two, without an integer literal of its own for core to mutate.
+        @two "defp two, do: length([:a, :b])"
+
+        test "a pinned bound's interior" do
+          compiled =
+            spellings(
+              [
+                from:
+                  ~S|from(p in "posts", order_by: p.id, limit: ^(two() + 1), offset: ^(two() - 1), select: p.id)|,
+                pipe:
+                  ~S'"posts" |> order_by([p], p.id) |> limit(^(two() + 1)) |> offset(^(two() - 1)) |> select([p], p.id)'
+              ],
+              [helpers: @two] ++ @with_core
+            )
+
+          paged = fn limit, offset ->
+            from(p in "posts", order_by: p.id, limit: ^limit, offset: ^offset, select: p.id)
+          end
+
+          assert_same(compiled, :arithmetic, [paged.(1, 1), paged.(3, 3)])
+
+          # Each `1`, to `2` and to `0`.
+          assert_same(compiled, :integer, [
+            paged.(4, 1),
+            paged.(2, 1),
+            paged.(3, 0),
+            paged.(3, 2)
+          ])
+        end
+
+        test "a pinned keyword-shorthand value's interior, beside a written scalar" do
+          compiled =
+            spellings(
+              [
+                from:
+                  ~S|from(p in "posts", where: [views: ^(two() + 3), published: true], select: p.id)|,
+                direct:
+                  ~S|select(where("posts", [p], views: ^(two() + 3), published: true), [p], p.id)|,
+                pipe:
+                  ~S'"posts" |> where(views: ^(two() + 3), published: true) |> select([p], p.id)'
+              ],
+              [helpers: @two] ++ @with_core
+            )
+
+          viewed = fn views ->
+            from(p in "posts", where: [views: ^views, published: ^true], select: p.id)
+          end
+
+          assert_same(compiled, :arithmetic, [viewed.(-1)])
+          assert_same(compiled, :integer, [viewed.(6), viewed.(4), viewed.(2)])
+        end
+
+        test "a pinned literal is core's, where the written one is the plugin's" do
+          compiled =
+            spellings(
+              [
+                from: ~S|from(p in "posts", order_by: p.id, limit: ^2, select: p.id)|,
+                pipe: ~S'"posts" |> order_by([p], p.id) |> limit(^2) |> select([p], p.id)'
+              ],
+              @with_core
+            )
+
+          limited = fn limit ->
+            from(p in "posts", order_by: p.id, limit: ^limit, select: p.id)
+          end
+
+          assert_same(compiled, :integer, [limited.(3), limited.(1), limited.(0)])
+          # The plugin's own arm is the drop alone: no bump of a bound it did not write.
+          assert_same(compiled, :bound, [from(p in "posts", order_by: p.id, select: p.id)])
+        end
+      end
+
       describe "Same in both spellings — a literal bound" do
         test "both bumps (pinned) and the drop" do
           compiled =
@@ -561,11 +634,11 @@ defmodule Mutare.Ecto.SpellingCases do
         end
       end
 
-      describe "Placement — a `^` pin's interior is core's inside a condition only" do
+      describe "Placement — a `^` pin's interior is core's where the pin is a parameter" do
         # Two, without an integer literal of its own for core to mutate.
         @sized "defp size, do: length([:a, :b])"
 
-        test "`where: … > ^(size() + 1)` is sub-contracted; `limit: ^(size() + 1)` is left alone" do
+        test "`where: … > ^(size() + 1)` and `limit: ^(size() + 1)` mutate as the extracted variable does" do
           condition =
             fixture(
               ~S|from(p in "posts", where: p.views > ^(size() + 1), select: p.id)|,
@@ -593,13 +666,13 @@ defmodule Mutare.Ecto.SpellingCases do
                      from(p in "posts", where: p.views > ^2, select: p.id)
                    ])
 
-          assert reached(bound, :integer) == MapSet.new()
-
-          assert reached(extracted, :integer) ==
-                   statements([
-                     from(p in "posts", limit: ^4, select: p.id),
-                     from(p in "posts", limit: ^2, select: p.id)
-                   ])
+          for placed <- [bound, extracted] do
+            assert reached(placed, :integer) ==
+                     statements([
+                       from(p in "posts", limit: ^4, select: p.id),
+                       from(p in "posts", limit: ^2, select: p.id)
+                     ])
+          end
         end
 
         test "a `dynamic` written inside a pinned `order_by` is left alone; built first, it is mutated" do

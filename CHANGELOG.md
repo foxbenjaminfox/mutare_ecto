@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An expression pinned as a `limit`, an `offset` or a keyword-shorthand value is mutated
+  where it is written.** `limit: ^(page_size + 1)`, `offset(q, ^(page * size))` and
+  `where: [age: ^(min + 1)]` (a join's `on: […]` too) now get the mutants of Mutare's own
+  families that the same expression gets when bound to a variable first; until now the code
+  inside such a pin was left alone. Expect new mutants on existing queries, reported under
+  the family that makes them (`arithmetic`, `integer`, …), not under `ecto`. A pinned
+  literal is included, so `limit: ^5` gets Mutare's integer mutants (`6`, `4`, `0`). In a
+  `from`, a pinned `limit:` or `offset:` that a later one overrides stays unmutated, since
+  it never reaches the query. Pins in the other clauses (`order_by: ^…`, `group_by: ^…`, a
+  `select`) are still left alone.
+
 ## [0.4.4] - 2026-12-26
 
 ### Changed
