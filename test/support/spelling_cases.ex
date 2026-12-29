@@ -248,6 +248,28 @@ defmodule Mutare.Ecto.SpellingCases do
           assert_same(compiled, :integer, [viewed.(6), viewed.(4), viewed.(2)])
         end
 
+        test "a pinned `on:` shorthand value's interior, as a `from` join and as a `join/5` stage" do
+          compiled =
+            spellings(
+              [
+                from:
+                  ~S|from(p in "posts", join: c in "comments", on: [post_id: ^(two() + 1)], select: p.id)|,
+                direct:
+                  ~S|select(join("posts", :inner, [p], c in "comments", on: [post_id: ^(two() + 1)]), [p], p.id)|,
+                pipe:
+                  ~S'"posts" |> join(:inner, [p], c in "comments", on: [post_id: ^(two() + 1)]) |> select([p], p.id)'
+              ],
+              [helpers: @two] ++ @with_core
+            )
+
+          joined = fn post_id ->
+            from(p in "posts", join: c in "comments", on: [post_id: ^post_id], select: p.id)
+          end
+
+          assert_same(compiled, :arithmetic, [joined.(1)])
+          assert_same(compiled, :integer, [joined.(4), joined.(2)])
+        end
+
         test "a pinned literal is core's, where the written one is the plugin's" do
           compiled =
             spellings(

@@ -119,11 +119,16 @@ defmodule Mutare.Ecto.InterpolationTest do
     test "a pinned shorthand pair value, beside a scalar sibling core pins itself" do
       # The per-pair routing (`{:keyword, …}`): both values are `:interpolated`. The written
       # scalar is mutated and `^`-pinned by core's delivery; the pinned value is descended, its
-      # own `^` kept.
+      # own `^` kept. Every clause that reads a keyword filter, in each spelling it has.
       for body <- [
             ~S|from(u in "users", where: [age: ^(n + 1), active: true], select: [:id])|,
             ~S'"users" |> where(age: ^(n + 1), active: true) |> select([:id])',
-            ~S|from(u in "users", join: p in "posts", on: [user_id: ^(n + 1), published: true], select: [:id])|
+            ~S'"users" |> or_where(age: ^(n + 1), active: true) |> select([:id])',
+            ~S|from(u in "users", group_by: u.id, having: [age: ^(n + 1), active: true], select: [:id])|,
+            ~S'"users" |> group_by([u], u.id) |> having(age: ^(n + 1), active: true) |> select([:id])',
+            ~S|from(u in "users", join: p in "posts", on: [user_id: ^(n + 1), published: true], select: [:id])|,
+            ~S'join("users", :inner, [u], p in "posts", on: [user_id: ^(n + 1), published: true]) |> select([:id])',
+            ~S'"users" |> join(:inner, [u], p in "posts", on: [user_id: ^(n + 1), published: true]) |> select([:id])'
           ] do
         src = """
         defmodule M do
