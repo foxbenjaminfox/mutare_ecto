@@ -331,7 +331,7 @@ defmodule Mutare.Ecto.Subquery do
 
     bumps =
       KeywordList.flat_map(clauses, &Surface.bound?/1, fn entry, index ->
-        if FromCall.effective_clause?(from, index) do
+        if FromCall.effective_clause?(clauses, index) do
           for tag <- Bound.tags(entry.value),
               mode == :value or entry.key == :offset or
                 AST.int_value(entry.value) == 0 or AST.int_value(tag.node) == 0 do

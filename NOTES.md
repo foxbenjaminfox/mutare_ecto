@@ -922,12 +922,14 @@ Two consequences were chosen rather than fallen into:
   * **An overridden pinned bound stays raw** (`limit: ^(a + 1), limit: 5`). The host declines
     an overridden *literal* bound after routing has marked it `:hosted`; nothing stands behind
     `:interpolated` to decline, so the classifier asks
-    `Mutare.Ecto.AST.FromCall.effective_clause?/2` itself, which for that reason now reads a
-    bare clause list too.
+    `Mutare.Ecto.AST.FromCall.effective_clause?/2` itself, which for that reason now takes the
+    clause list, all the rule ever read, and no longer the normalized `from`.
   * **A pinned literal is core's.** `limit: ^5` gets core's `:integer` mutants (`6`, `4`, `0`),
     where the written `limit: 5` gets the plugin's `:bound` bump (`6`, `4`), and core keeps no
     floor: `limit: ^0` yields `-1`, which `Mutare.Ecto.Bound` withholds from a written `0` as
-    invalid SQL. The alternative, reading a pinned literal as a written one, was rejected:
+    invalid SQL. Postgres rejects a negative limit or offset; SQLite reads a negative limit as
+    no limit and a negative offset as zero, so there `offset: ^0` → `-1` is an equivalent
+    mutant. The alternative, reading a pinned literal as a written one, was rejected:
     `page = 0; limit: ^page` gets core's `-1` already, and the rule being restored is that a
     pin's interior mutates as the same code does outside it.
 

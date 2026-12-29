@@ -208,7 +208,7 @@ defmodule Mutare.Ecto.Query do
     admit? = &(Surface.from_drop_family(&1) == family and clause?.(&1))
 
     KeywordList.flat_map(clauses, admit?, fn entry, index ->
-      if FromCall.effective_clause?(from, index) do
+      if FromCall.effective_clause?(clauses, index) do
         dropped = dropped_indices(clauses, entry, index)
 
         [

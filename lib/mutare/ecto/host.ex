@@ -117,7 +117,7 @@ defmodule Mutare.Ecto.Host do
   # (`FromCall.effective_clause?/2`). It routed `:hosted` by shape and is declined here, exactly
   # as a non-hostable `on:` is — hostability is the host's call, not the classifier's.
   defp bound_from_target(from, value, index, context) do
-    with true <- FromCall.effective_clause?(from, index),
+    with true <- FromCall.effective_clause?(from.clauses, index),
          [_ | _] = mutants <- Bound.bumps(value, context) do
       [Target.bound_from_clause(value, mutants, index)]
     else

@@ -675,6 +675,56 @@ defmodule Mutare.Ecto.SpellingCases do
           end
         end
 
+        test "the interiors stay live beside a condition the plugin delivers, woven or rebuilt" do
+          # A hosted condition makes core offer the whole `from` to the host, whose delivery
+          # then stands around the selectors core put inside the pins: a splice for the woven
+          # condition, a whole-call rebuild for the one before an overridden pinned bound
+          # (`Mutare.Ecto.StaticCondition`). A mutant whose selector either one lost would
+          # still be recorded and still build, as the baseline; only the statement it reaches
+          # tells.
+          woven =
+            fixture(
+              ~S|from(p in "posts", where: p.views > 1, where: [id: ^(size() + 3)], limit: ^(size() + 1), select: p.id)|,
+              [helpers: @sized] ++ @with_core
+            )
+
+          rebuilt =
+            fixture(
+              ~S|from(p in "posts", where: p.views > 1, limit: ^(size() + 7), where: [id: ^(size() + 3)], limit: ^(size() + 1), select: p.id)|,
+              [helpers: @sized] ++ @with_core
+            )
+
+          placed = fn id, limit ->
+            from(p in "posts", where: p.views > 1, where: [id: ^id], limit: ^limit, select: p.id)
+          end
+
+          assert baseline(woven) == baseline(rebuilt)
+
+          # The overridden `limit: ^(size() + 7)` adds nothing: it never reaches the query.
+          for delivered <- [woven, rebuilt] do
+            assert reached(delivered, :arithmetic) == statements([placed.(-1, 3), placed.(5, 1)])
+
+            assert reached(delivered, :integer) ==
+                     statements([
+                       placed.(6, 3),
+                       placed.(4, 3),
+                       placed.(2, 3),
+                       placed.(5, 4),
+                       placed.(5, 2)
+                     ])
+
+            assert reached(delivered, :comparison) ==
+                     statements([
+                       from(p in "posts",
+                         where: p.views >= 1,
+                         where: [id: ^5],
+                         limit: ^3,
+                         select: p.id
+                       )
+                     ])
+          end
+        end
+
         test "a `dynamic` written inside a pinned `order_by` is left alone; built first, it is mutated" do
           inline =
             fixture(

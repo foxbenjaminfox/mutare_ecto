@@ -209,15 +209,16 @@ defmodule Mutare.Ecto.NormalizedASTTest do
     test "effective_clause? admits every clause but a last-wins key's overridden occurrence" do
       # `where` accumulates, so both occurrences reach the query; `limit` is last-wins
       # (`Surface.last_wins?/1`), so only its final occurrence does.
-      from = from("from(p in Post, where: p.x > 1, limit: 5, where: p.y, limit: 10)")
+      %FromCall{clauses: clauses} =
+        from("from(p in Post, where: p.x > 1, limit: 5, where: p.y, limit: 10)")
 
-      assert FromCall.effective_clause?(from, 0)
-      refute FromCall.effective_clause?(from, 1)
-      assert FromCall.effective_clause?(from, 2)
-      assert FromCall.effective_clause?(from, 3)
+      assert FromCall.effective_clause?(clauses, 0)
+      refute FromCall.effective_clause?(clauses, 1)
+      assert FromCall.effective_clause?(clauses, 2)
+      assert FromCall.effective_clause?(clauses, 3)
 
       # A lone bound is its own last occurrence.
-      assert FromCall.effective_clause?(from("from(p in Post, limit: 5)"), 0)
+      assert FromCall.effective_clause?(from("from(p in Post, limit: 5)").clauses, 0)
     end
 
     test "parse_args reads the shape without call identity" do

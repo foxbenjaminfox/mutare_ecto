@@ -95,13 +95,10 @@ defmodule Mutare.Ecto.AST.FromCall do
   (`q |> limit(5) |> limit(10)`) or across functions composes at runtime, where no single node
   sees both occurrences, so those stay mutated.
 
-  The rule reads the clause list alone, so the routing classifier asks it of the list
-  `parse_args/1` gives it, before there is a resolved call to normalize.
+  The rule reads the clause list alone, and takes that: the routing classifier asks it of the
+  list `parse_args/1` gives it, before there is a resolved call to normalize.
   """
-  @spec effective_clause?(t() | KeywordList.t(), non_neg_integer()) :: boolean()
-  def effective_clause?(%__MODULE__{clauses: clauses}, index),
-    do: effective_clause?(clauses, index)
-
+  @spec effective_clause?(KeywordList.t(), non_neg_integer()) :: boolean()
   def effective_clause?(%KeywordList{entries: entries} = clauses, index) do
     case Enum.drop(entries, index) do
       [%KeywordList.Entry{key: :with_ties, value: mode} | rest] ->
@@ -126,14 +123,14 @@ defmodule Mutare.Ecto.AST.FromCall do
   and `:inherited` where the `from` writes no `limit:` and so keeps its source's.
   """
   @spec tie_mode(t()) :: :off | :may_tie | :inherited
-  def tie_mode(%__MODULE__{clauses: %KeywordList{entries: entries}} = from) do
+  def tie_mode(%__MODULE__{clauses: %KeywordList{entries: entries} = clauses}) do
     keyed = Enum.with_index(entries)
 
     cond do
       not Enum.any?(entries, &(&1.key == :limit)) ->
         :inherited
 
-      Enum.any?(keyed, fn {e, i} -> e.key == :with_ties and effective_clause?(from, i) end) ->
+      Enum.any?(keyed, fn {e, i} -> e.key == :with_ties and effective_clause?(clauses, i) end) ->
         :may_tie
 
       true ->
