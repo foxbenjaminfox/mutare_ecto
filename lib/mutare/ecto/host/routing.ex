@@ -73,7 +73,7 @@ defmodule Mutare.Ecto.Host.Routing do
 
   Inside a subquery written inline in a condition core follows no route: the region is hosted.
   `Mutare.Ecto.Subquery` hands an inline `from`'s pinned bound to core as an island instead,
-  under the same two rules.
+  and asks this classifier which bounds those are, so the two share one reading of the rule.
 
   `:hosted` permits the host to consider a position; it does not promise the host will weave
   it. Declaration and receiving-clause constraints remain `Mutare.Ecto.StaticCondition`'s.
@@ -307,12 +307,12 @@ defmodule Mutare.Ecto.Host.Routing do
           else: types
 
       column_types = if entry.key == :on, do: types, else: source_types
-      {clause_treatment(entry, column_types, FromCall.effective_clause?(clauses, index)), types}
+      {clause_treatment(entry, column_types, pinned_bound?(clauses, index)), types}
     end)
     |> elem(0)
   end
 
-  defp clause_treatment(entry, types, effective?) do
+  defp clause_treatment(entry, types, pinned?) do
     cond do
       Surface.from_clause?(entry.key, :hosted) -> condition_treatment(entry.value, types)
       # Even a wrongly-`:hosted` entry weaves nothing: `Bound.literal?/1` is `Bound.tags/1`
@@ -323,9 +323,22 @@ defmodule Mutare.Ecto.Host.Routing do
       # hostability is not re-decided here.
       # mutare:ignore[logical] equivalent — see above
       Surface.bound?(entry.key) and Bound.literal?(entry.value) -> :hosted
-      Surface.bound?(entry.key) and pin?(entry.value) and effective? -> :interpolated
+      pinned? -> :interpolated
       true -> :raw
     end
+  end
+
+  # Whether the clause at `index` of a `from`'s clause list is a pinned bound whose interior is
+  # core's (moduledoc "Pinned values"): a `limit:`/`offset:` whose value *is* a `^` pin, at an
+  # occurrence that reaches the query (`Mutare.Ecto.AST.FromCall.effective_clause?/2`).
+  #
+  # The classifier routes by it, and `Mutare.Ecto.Subquery` asks it for an inline `from`, where
+  # no route is followed: one reading of the rule, so the two spellings cannot drift apart.
+  @doc false
+  @spec pinned_bound?(KeywordList.t(), non_neg_integer()) :: boolean()
+  def pinned_bound?(%KeywordList{entries: entries} = clauses, index) do
+    %KeywordList.Entry{key: key, value: value} = Enum.fetch!(entries, index)
+    Surface.bound?(key) and pin?(value) and FromCall.effective_clause?(clauses, index)
   end
 
   # The treatment for one condition value, wherever a condition is written as a keyword value — a

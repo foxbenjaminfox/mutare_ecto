@@ -25,9 +25,9 @@ defmodule Mutare.Ecto.Subquery do
   # * General clause drops (including group_by/distinct) remain unimplemented here.
   #
   # Pins are collected from conditions, observable projections and effective bounds, with
-  # structural roots for projection descriptions. Under EXISTS, a projection parameter can be pruned outside a
-  # fragment and outside a call Ecto may be expanding (`island_observed?/5`). Computed query
-  # sources go to core as Elixir, never to SQL catalogs.
+  # structural roots for projection descriptions. Under EXISTS, a projection parameter can be
+  # pruned outside a fragment and outside a call Ecto may be expanding (`island_observed?/5`).
+  # Computed query sources go to core as Elixir, never to SQL catalogs.
   # Composed queries use their ordinary stage coverage, as if constructed in a prior assignment;
   # the inline-from equivalence pruning is not applied across that Elixir boundary.
 
@@ -35,7 +35,7 @@ defmodule Mutare.Ecto.Subquery do
   alias Mutare.Ecto.{Aggregate, AST, Bound, Config, Fragment, Query, Surface, Tag, Walk}
   alias Mutare.Ecto.AST.{FromCall, KeywordList, QueryCall}
   alias Mutare.Ecto.AST.KeywordList.Entry
-  alias Mutare.Ecto.Host.{Catalog, Condition}
+  alias Mutare.Ecto.Host.{Catalog, Condition, Routing}
 
   # Query producers that can change the row set independently of projected values.
   @structural_producers [:filter_drop, :join_type, :combination, :binding_reorder]
@@ -155,7 +155,7 @@ defmodule Mutare.Ecto.Subquery do
       nil ->
         # A helper such as sum(n) builds a query in Elixir, just like a composed query
         # stage. Apply the same structural source policy as from/2 to the queryable itself.
-        case Mutare.Ecto.Host.Routing.source_treatment(query) do
+        case Routing.source_treatment(query) do
           :expression -> [{query, :value, & &1}]
           :raw -> []
         end
@@ -201,16 +201,17 @@ defmodule Mutare.Ecto.Subquery do
 
   # A bound that *is* a pin is a query parameter, so its interior is core's, as it is outside
   # a subquery, where core reaches it by the bound's route (`Mutare.Ecto.Host.Routing` "Pinned
-  # values"). No route is followed in here, so the same two rules are restated: a pin nested
-  # in a bound's expression is not the bound, and an overridden occurrence never reaches the
-  # query. Every wrapper keeps these islands. Under EXISTS a limit decides only whether it is
-  # zero, which nothing shows of a computed one, and the same bound written as a stage gets
-  # every mutant.
-  defp bound_islands(%FromCall{clauses: clauses}, %Entry{value: {:^, _, [_]} = pin}, index) do
-    if FromCall.effective_clause?(clauses, index), do: Fragment.islands(pin, :value), else: []
+  # values"). No route is followed in here, so the walk asks the predicate the classifier
+  # routes by (`Routing.pinned_bound?/2`): a pin nested in a bound's expression is not the
+  # bound, and an overridden occurrence never reaches the query.
+  #
+  # Every wrapper keeps these islands. Under EXISTS a limit decides only whether it is zero,
+  # which nothing shows of a computed one. A pinned literal does show it (`limit: ^5`'s `4`
+  # and `6` are equivalent there), and keeps its mutants all the same: the bound written as
+  # a stage gets every one, and pruning here would open a gap between the two spellings.
+  defp bound_islands(%FromCall{clauses: clauses}, %Entry{value: value}, index) do
+    if Routing.pinned_bound?(clauses, index), do: Fragment.islands(value, :value), else: []
   end
-
-  defp bound_islands(_from, _entry, _index), do: []
 
   # A condition's pins are observed in every mode, and so are a projection's where its values
   # are observed. Under EXISTS only a projection pin that is a query parameter (role `:value`,

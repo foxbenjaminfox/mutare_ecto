@@ -935,11 +935,14 @@ stages are Elixir that goes to core as an island, and core follows the route ins
 walked by `Mutare.Ecto.Subquery`, which collected pins from conditions and projections only,
 so `subquery(from c in C, limit: ^(n + 1))` did not: a spelling gap the change would have
 opened. `Subquery.query_islands/2` now surfaces an effective pinned bound as a `:value`
-island, restating the two rules the classifier applies outside (the bound must *be* the pin;
-an overridden occurrence is skipped). Under `exists` the islands are kept, although a limit
-decides there only whether it is zero and the catalog prunes a written limit's bump on that:
-nothing shows whether a computed limit crosses zero, and the stage spelling, which no
-inline-`from` pruning reaches, gets every mutant.
+island, asking the predicate the classifier routes by outside (`Host.Routing.pinned_bound?/2`:
+the bound must *be* the pin; an overridden occurrence is skipped), so the two spellings share
+one reading of the rule. Under `exists` the islands are kept, although a limit decides there
+only whether it is zero and the catalog prunes a written limit's bump on that: nothing shows
+whether a computed limit crosses zero. A pinned literal does show it, so `limit: ^5` under
+`exists` keeps two mutants known to be equivalent (`4`, `6`). They were left in: the stage
+spelling, which no inline-`from` pruning reaches, gets every mutant, and pruning the `from`
+key alone would open a spelling gap for a form that is rare.
 
 What is still raw: deferred "Pins outside a condition: only a root pin at a value position is
 core's".
