@@ -620,6 +620,46 @@ defmodule Mutare.Ecto.SpellingCases do
           assert reached(from_source, :comparison) == MapSet.new()
         end
 
+        test "a pinned bound's interior is core's, as an inline `from` key and as a stage" do
+          placed = fn inner ->
+            fixture(
+              String.replace(@outer, "INNER", inner),
+              [helpers: "defp two, do: length([:a, :b])"] ++ @with_core
+            )
+          end
+
+          inline_from =
+            placed.(
+              ~S|from(c in "comments", order_by: c.id, limit: ^(two() + 1), offset: ^(two() - 1), select: c.post_id)|
+            )
+
+          inline_pipe =
+            placed.(
+              ~S'"comments" |> order_by([c], c.id) |> limit(^(two() + 1)) |> offset(^(two() - 1)) |> select([c], c.post_id)'
+            )
+
+          paged = fn limit, offset ->
+            inner =
+              from(c in "comments",
+                order_by: c.id,
+                limit: ^limit,
+                offset: ^offset,
+                select: c.post_id
+              )
+
+            from(p in "posts", where: p.id in subquery(inner), select: p.id)
+          end
+
+          assert baseline(inline_from) == baseline(inline_pipe)
+
+          for inline <- [inline_from, inline_pipe] do
+            assert reached(inline, :arithmetic) == statements([paged.(1, 1), paged.(3, 3)])
+
+            assert reached(inline, :integer) ==
+                     statements([paged.(4, 1), paged.(2, 1), paged.(3, 0), paged.(3, 2)])
+          end
+        end
+
         test "built first, the same subquery is an ordinary query and gets every family" do
           built_first =
             fixture(~S"""

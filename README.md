@@ -188,10 +188,9 @@ Where an expression is written matters as well:
   value (`where: [views: ^(min + 1)]`), and as a `limit` or `offset`
   (`limit: ^(page_size + 1)`), in either spelling. A pinned literal counts: `limit: ^5` gets
   Mutare's integer mutants, where a written `limit: 5` gets `bound`'s. In any other clause —
-  `order_by: ^[asc: dynamic(…)]`, `group_by: ^fields`, a `select` — the interior is left alone,
-  as is a pinned `limit` or `offset` of a subquery written inline in a condition. An
-  expression or a `dynamic` bound to a variable first is mutated where it is built; the same
-  code written inside such a pin is not.
+  `order_by: ^[asc: dynamic(…)]`, `group_by: ^fields`, a `select` — the interior is left alone.
+  An expression or a `dynamic` bound to a variable first is mutated where it is built; the
+  same code written inside such a pin is not.
 
 **A dropped stage can break the query rather than weaken it.** `q |> join(…)` → `q` is the query
 without the join only when nothing later needs what the stage provided. When a later stage

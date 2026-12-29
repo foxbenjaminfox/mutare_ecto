@@ -579,10 +579,6 @@ Untried, and reachable by routing alone: an `update:`'s pinned values
 (`update: [set: [views: ^(n + 1)]]`), parameters two keyword levels down, which a nested
 `{:keyword, …}` treatment addresses.
 
-A pinned bound inside an inline subquery (`where: p.id in subquery(from c in C, limit:
-^(n + 1), …)`) sits in a hosted region, where core follows no route; it is unchanged by the
-above.
-
 ### Source routing agrees across direct and piped queries `[done]`
 
 Core's `Call.pipe_left` lets the classifier read a piped source. `Host.Routing` now applies one
@@ -932,6 +928,18 @@ Two consequences were chosen rather than fallen into:
     mutant. The alternative, reading a pinned literal as a written one, was rejected:
     `page = 0; limit: ^page` gets core's `-1` already, and the rule being restored is that a
     pin's interior mutates as the same code does outside it.
+
+A subquery written inline in a condition is a hosted region, where core follows no route. Its
+stages are Elixir that goes to core as an island, and core follows the route inside that, so
+`subquery(C |> limit(^(n + 1)))` came with the change. The keys of an inline `from` are
+walked by `Mutare.Ecto.Subquery`, which collected pins from conditions and projections only,
+so `subquery(from c in C, limit: ^(n + 1))` did not: a spelling gap the change would have
+opened. `Subquery.query_islands/2` now surfaces an effective pinned bound as a `:value`
+island, restating the two rules the classifier applies outside (the bound must *be* the pin;
+an overridden occurrence is skipped). Under `exists` the islands are kept, although a limit
+decides there only whether it is zero and the catalog prunes a written limit's bump on that:
+nothing shows whether a computed limit crosses zero, and the stage spelling, which no
+inline-`from` pruning reaches, gets every mutant.
 
 What is still raw: deferred "Pins outside a condition: only a root pin at a value position is
 core's".

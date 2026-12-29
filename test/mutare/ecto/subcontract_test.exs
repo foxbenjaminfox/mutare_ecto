@@ -25,6 +25,9 @@ defmodule Mutare.Ecto.SubcontractTest do
   # The plugin plus core's builtins — the sub-contract needs core families to contract *to*.
   @with_core [mutators: [:builtins, {Mutare.Ecto, repo: MyApp.Repo}]]
 
+  # The same without `:return_value`, whose `nil` for a whole query is no queryable to build.
+  @building [mutators: [{:builtins, except: [:return_value]}, {Mutare.Ecto, repo: MyApp.Repo}]]
+
   # Identify islands by their source spans: their reports now name the actual inner
   # mutation, with no pin or enclosing query in the diff.
   defp island_diffs(src, opts) do
@@ -388,6 +391,74 @@ defmodule Mutare.Ecto.SubcontractTest do
              )
 
       assert_compiles(src, @with_core)
+    end
+
+    test "a pinned bound of an inline subquery is reached, at its effective occurrence" do
+      # Outside a subquery core reaches a pinned bound by its route (`Host.Routing`); in here
+      # no route is followed, and the subquery walk surfaces it. The overridden
+      # `limit: ^(n + 9)` never reaches the query, so its interior is left alone.
+      src = """
+      defmodule M do
+        import Ecto.Query
+
+        def q(n, page) do
+          from(u in "users",
+            where:
+              u.id in subquery(
+                from(c in "comments",
+                  limit: ^(n + 9),
+                  limit: ^(n + 1),
+                  offset: ^(page * n),
+                  select: c.user_id
+                )
+              ),
+            select: u.id
+          )
+        end
+      end
+      """
+
+      assert Enum.sort(island_diffs(src, @with_core)) == [
+               {:arithmetic, "n + 1", "n - 1"},
+               {:arithmetic, "page * n", "page / n"},
+               {:integer, "1", "0"},
+               {:integer, "1", "2"}
+             ]
+
+      assert_builds(src, & &1.q(2, 3), @building)
+    end
+
+    test "a pinned limit under exists keeps every mutant: nothing shows which cross zero" do
+      # A written limit's bump is pruned under EXISTS unless it crosses zero. A computed one
+      # is not known to stay off zero, and the same limit written as a stage gets these too.
+      src = """
+      defmodule M do
+        import Ecto.Query
+
+        def q(n) do
+          from(u in "users",
+            as: :user,
+            where:
+              exists(
+                from(c in "comments",
+                  where: c.user_id == parent_as(:user).id,
+                  limit: ^(n + 1),
+                  select: 1
+                )
+              ),
+            select: u.id
+          )
+        end
+      end
+      """
+
+      assert Enum.sort(island_diffs(src, @with_core)) == [
+               {:arithmetic, "n + 1", "n - 1"},
+               {:integer, "1", "0"},
+               {:integer, "1", "2"}
+             ]
+
+      assert_builds(src, & &1.q(2), @building)
     end
 
     test "an island under is_nil is sub-contracted — an Elixir mutant's nil-ness is not known" do

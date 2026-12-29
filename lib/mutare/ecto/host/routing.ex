@@ -71,6 +71,10 @@ defmodule Mutare.Ecto.Host.Routing do
   classifier withholds the route itself. A bound overridden across a pipe is out of view and
   stays mutated.
 
+  Inside a subquery written inline in a condition core follows no route: the region is hosted.
+  `Mutare.Ecto.Subquery` hands an inline `from`'s pinned bound to core as an island instead,
+  under the same two rules.
+
   `:hosted` permits the host to consider a position; it does not promise the host will weave
   it. Declaration and receiving-clause constraints remain `Mutare.Ecto.StaticCondition`'s.
   Whole nodes are still offered to the plugin's mutators regardless of their argument routes.

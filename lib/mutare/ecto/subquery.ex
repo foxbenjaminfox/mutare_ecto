@@ -24,8 +24,8 @@ defmodule Mutare.Ecto.Subquery do
   #   Unwindowed scalar ordering is still not composed, even on SQLite where it can be live.
   # * General clause drops (including group_by/distinct) remain unimplemented here.
   #
-  # Pins are collected from conditions and observable projections, with structural roots for
-  # projection descriptions. Under EXISTS, a projection parameter can be pruned outside a
+  # Pins are collected from conditions, observable projections and effective bounds, with
+  # structural roots for projection descriptions. Under EXISTS, a projection parameter can be pruned outside a
   # fragment and outside a call Ecto may be expanding (`island_observed?/5`). Computed query
   # sources go to core as Elixir, never to SQL catalogs.
   # Composed queries use their ordinary stage coverage, as if constructed in a prior assignment;
@@ -148,11 +148,8 @@ defmodule Mutare.Ecto.Subquery do
       %FromCall{clauses: clauses} = from ->
         source_islands(query) ++
           KeywordList.flat_map(clauses, &island_clause?/1, fn entry, index ->
-            for {root, root_role, rebuild_value} <- island_roots(entry),
-                {interior, role, rebuild} <- Fragment.islands(root, root_role),
-                island_observed?(from, mode, entry.key, role, interior) do
-              {interior, role, &rebuild_clause(from, index, rebuild_value.(rebuild.(&1)))}
-            end
+            for {interior, role, rebuild_value} <- clause_islands(from, mode, entry, index),
+                do: {interior, role, &rebuild_clause(from, index, rebuild_value.(&1))}
           end)
 
       nil ->
@@ -185,9 +182,35 @@ defmodule Mutare.Ecto.Subquery do
     end
   end
 
-  # A clause whose pins we sub-contract: the hosted conditions and the projection
-  # (`island_observed?/5` decides which projection pins).
-  defp island_clause?(key), do: Surface.from_clause?(key, :hosted) or key in @projection_keys
+  # A clause whose pins we sub-contract: the hosted conditions, the projection
+  # (`island_observed?/5` decides which projection pins), and the bounds.
+  defp island_clause?(key),
+    do: Surface.from_clause?(key, :hosted) or key in @projection_keys or Surface.bound?(key)
+
+  # One such clause's islands, each with the rebuild of the clause's value.
+  defp clause_islands(from, mode, %Entry{key: key} = entry, index) do
+    if Surface.bound?(key) do
+      bound_islands(from, entry, index)
+    else
+      for {root, root_role, rebuild_value} <- island_roots(entry),
+          {interior, role, rebuild} <- Fragment.islands(root, root_role),
+          island_observed?(from, mode, key, role, interior),
+          do: {interior, role, &rebuild_value.(rebuild.(&1))}
+    end
+  end
+
+  # A bound that *is* a pin is a query parameter, so its interior is core's, as it is outside
+  # a subquery, where core reaches it by the bound's route (`Mutare.Ecto.Host.Routing` "Pinned
+  # values"). No route is followed in here, so the same two rules are restated: a pin nested
+  # in a bound's expression is not the bound, and an overridden occurrence never reaches the
+  # query. Every wrapper keeps these islands. Under EXISTS a limit decides only whether it is
+  # zero, which nothing shows of a computed one, and the same bound written as a stage gets
+  # every mutant.
+  defp bound_islands(%FromCall{clauses: clauses}, %Entry{value: {:^, _, [_]} = pin}, index) do
+    if FromCall.effective_clause?(clauses, index), do: Fragment.islands(pin, :value), else: []
+  end
+
+  defp bound_islands(_from, _entry, _index), do: []
 
   # A condition's pins are observed in every mode, and so are a projection's where its values
   # are observed. Under EXISTS only a projection pin that is a query parameter (role `:value`,
