@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-31
+
 ### Added
 
 - **Mutare now mutates expressions pinned as update field values** in `from`, `update/2`
@@ -619,7 +621,8 @@ Initial release.
   templates, interval units, cast types, field/binding names) are never
   mutated, so these positions cannot cause the single metamutant build to fail.
 
-[Unreleased]: https://github.com/foxbenjaminfox/mutare_ecto/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/foxbenjaminfox/mutare_ecto/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/foxbenjaminfox/mutare_ecto/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/foxbenjaminfox/mutare_ecto/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/foxbenjaminfox/mutare_ecto/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/foxbenjaminfox/mutare_ecto/compare/v0.4.1...v0.4.2
