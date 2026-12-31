@@ -1946,6 +1946,21 @@ defmodule Mutare.Ecto.HostTest do
                [:raw, {:keyword, [:raw, :raw, :raw]}]
     end
 
+    test "an update routes by operation and field, keeping both levels of keys raw" do
+      ops = "set: ^fields, set: [x: ^v, y: p.y + ^n, z: 1], inc: [count: ^step]"
+
+      route =
+        {:keyword, [:raw, {:keyword, [:interpolated, :raw, :raw]}, {:keyword, [:interpolated]}]}
+
+      assert routing("from(p in Post, update: [#{ops}])") == [:raw, {:keyword, [route]}]
+      assert routing("q |> update([p], #{ops})") == [:expression, :raw, route]
+      assert routing("update(q, ^instructions)") == [:expression, :raw]
+
+      # Core can only route lists written entirely in keyword syntax.
+      assert routing("update(q, set: [{^field, ^v}, x: ^n], inc: [count: ^step])") ==
+               [:expression, {:keyword, [:raw, {:keyword, [:interpolated]}]}]
+    end
+
     test "a piped clause macro routes as its direct twin" do
       # `q |> limit(10)` is `limit(q, 10)`: the query `:expression`, the `10` a bound — hosted
       # for the pin-only bump.

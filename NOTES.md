@@ -553,31 +553,26 @@ defines an alias too, except where the wrapper stands in an outer `where`.
 
 ### Pins outside a condition: only a root pin at a value position is core's
 
-Outside a condition, a pin's interior reaches core in two positions: a bound and a
-keyword-shorthand pair value, each routed `:interpolated` (`Mutare.Ecto.Host.Routing`; design
-history "Routing: a pinned bound and a pinned shorthand value are core's"). Every other clause
-value is still routed `:raw`, so `order_by: ^[asc: dynamic([p], p.a + p.b)]`,
+The routing in `Mutare.Ecto.Host.Routing` reaches a pinned bound, keyword-shorthand value
+or update field value. But `order_by: ^[asc: dynamic([p], p.a + p.b)]`,
 `group_by: ^(fields ++ [:x])` and `select: %{v: ^(min * 2)}` have interiors nobody mutates,
 while the same code bound to a variable first is mutated where it is built. Two different
 things are missing:
 
   * **A pin Ecto reads as structure** (`order_by: ^…`, `group_by: ^…`, `select: ^…`,
-    `preload: ^…`) is the routed value, so `:interpolated` would reach it, but core would
-    then rename its fields and directions. It needs `Mutare.Ecto.Island.Policy`, which only
-    the island sub-contract applies, and so an owner that sub-contracts: the host taking the
-    value as a `:hosted` target (the root-pin and pin-only bound weaves in
-    `Mutare.Ecto.Host.Target` are the precedent).
-  * **A pin nested in a clause value** (`select: %{v: ^(min * 2)}`, `order_by: [asc: ^key]`)
-    is not the routed value, and core's `:interpolated` descends only where it is. Either the
-    host walks the value for its pins, as it does a condition, or core grows a treatment
-    meaning "raw, except beneath a `^`". The second is a core seam; consult before adding.
+    `preload: ^…`, `update: ^instructions`, `set: ^fields`) is the routed value, so
+    `:interpolated` would reach it, but core could then rename its fields, operations or
+    directions. Only the island sub-contract applies `Mutare.Ecto.Island.Policy`. The host
+    could take the value as a `:hosted` target and sub-contract its interior, following the
+    root-pin and pin-only bound weaves in `Mutare.Ecto.Host.Target`.
+  * **A pin nested in an expression** (`select: %{v: ^(min * 2)}`, `order_by: [asc: ^key]`,
+    `set: [views: p.views + ^(n + 1)]`) lies below the value currently routed. Core's
+    `:interpolated` descends only when the pin is the routed value. The host could walk
+    the expression for pins, as it does a condition. A new core treatment meaning "raw,
+    except beneath a `^`" would require consultation before adding it.
 
 The delivery is the obstacle in neither: the interior is already behind a pin, so a selector
 `case` there is ordinary Elixir and poisons nothing.
-
-Untried, and reachable by routing alone: an `update:`'s pinned values
-(`update: [set: [views: ^(n + 1)]]`), parameters two keyword levels down, which a nested
-`{:keyword, …}` treatment addresses.
 
 ### Source routing agrees across direct and piped queries `[done]`
 
@@ -893,6 +888,15 @@ metadata stripped, so `^a`/`^a` and `u.x`/`u.x` are one member exactly as `1`/`1
 duplicate-free list is unchanged. The literal bumps *inside* a duplicated list are still per
 node (bumping one `1` of `[1, 1, 2]` to `2` gives `[2, 1, 2]`, the original set): rewriting every
 occurrence would be a multi-point rebuild the walk does not offer.
+
+### Routing: a pinned update field value
+
+An update looked like the other clauses with nested pins. But in
+`update: [set: [views: ^(n + 1)]]` each step down to the pin crosses a keyword list, so
+core's recursive `{:keyword, …}` already reaches it. Reusing the shorthand filter's scalar
+rule would go further and turn a written literal into a parameter. Ecto builds those two
+updates differently, and changing how a literal is cast can change the baseline. Keeping
+the written pin as the boundary also lets Ecto expand a pinned `dynamic` as usual.
 
 ### Routing: a pinned bound and a pinned shorthand value are core's
 

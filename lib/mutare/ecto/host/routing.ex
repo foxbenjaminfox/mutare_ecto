@@ -27,16 +27,17 @@ defmodule Mutare.Ecto.Host.Routing do
     * **`from`** routes its clause list per pair. Expression conditions (`where`/`having`/`on`)
       route `:hosted`; keyword-shorthand conditions route their scalar and pinned values
       `:interpolated`. Literal `limit:`/`offset:` values route `:hosted` for the pin-only bound
-      bumps, pinned ones `:interpolated` (see "Pinned values"). Other clause values stay raw
-      for the whole-`from` producers. `Mutare.Ecto.AST.FromCall` places
-      the clauses and reads the source. A binding declaration routed `:raw` reaches the macro as
-      the syntax it is in each whole-call mutant branch, piped or not.
+      bumps, pinned ones `:interpolated`. An `update:` routes by operation and field (see
+      "Pinned values"). Other clause values stay raw for the whole-`from` producers.
+      `Mutare.Ecto.AST.FromCall` locates the clauses and reads the source. A binding declaration
+      routed `:raw` reaches the macro intact in each whole-call mutant branch, piped or not.
     * **Composable conditions** locate their condition through `Mutare.Ecto.Host.Condition`.
       A predicate routes `:hosted`; a keyword shorthand routes per pair, exactly as in `from`.
       Written binding lists stay raw.
     * **Plain clauses** (`select`/`order_by`/…) keep their data raw. A literal-integer bound
       (`limit`/`offset`) instead routes `:hosted`, using `Mutare.Ecto.Bound`'s literal-only
-      guard, and a pinned one `:interpolated`.
+      guard, and a pinned one `:interpolated`. An `update` routes as in `from`, and
+      `with_cte` routes a pinned `as:` query `:interpolated`.
     * **`join`** routes its trailing options per pair: `on:` uses the condition classification,
       while `as:`/`prefix:`/`hints:` stay raw.
 
@@ -48,21 +49,22 @@ defmodule Mutare.Ecto.Host.Routing do
 
   ## Pinned values
 
-  A value that *is* a `^` pin routes `:interpolated` at two positions: a bound
-  (`limit: ^(page_size + 1)`, `offset(q, ^(page * size))`) and a keyword-shorthand pair
-  (`where: [age: ^(min + 1)]`, `on: [user_id: ^id]`). Under that route core analyzes the pin's
-  interior as the Elixir it is and leaves the written `^` in place, so the expression gets the
-  mutants it would get bound to a variable first, under their own families. A pinned literal
-  is core's too: `limit: ^5` gets core's integer mutants, not the `:bound` bump a written
-  `limit: 5` gets.
+  A bound (`limit: ^(page_size + 1)`), a keyword-shorthand value (`where: [age: ^(min + 1)]`)
+  or an update field value (`update: [set: [views: ^(n + 1)]]`) routes `:interpolated` when
+  the value itself is a `^` pin. Core analyzes the interior as Elixir and leaves the written
+  `^` in place. Each family produces the same mutants as it would if the expression were
+  bound to a variable first. For example, `limit: ^5` gets core's integer mutants while a
+  written `limit: 5` gets the `:bound` bump.
 
-  Both positions hold a query parameter, the role `Mutare.Ecto.Island.Policy` holds nothing
-  for, so the route needs no policy. That is what limits it to these two. A pin whose value
-  Ecto reads as structure (`order_by: ^…`, `group_by: ^…`, `select: ^…`) would need the policy,
-  which only the island sub-contract applies (`Mutare.Ecto.Island`); a pin nested in a clause
-  value (`select: %{v: ^(min * 2)}`) is not the routed value, and core descends only where it
-  is. Both stay raw (NOTES "Pins outside a condition: only a root pin at a value position is
-  core's").
+  An update routes through two keyword lists. The operation (`set`, `inc`, `push` or `pull`)
+  and field names stay raw. Core descends only into pins that occupy the whole field value.
+  This lets `Mutare.Ecto.Dynamic` handle a `dynamic` built there. A written literal, a SQL
+  expression such as `p.views + ^n` and a list containing an explicit tuple pair all stay raw.
+
+  These value positions need no protection from `Mutare.Ecto.Island.Policy`. A pin whose
+  value Ecto reads as structure (`update: ^instructions`, `set: ^fields`, `order_by: ^…`)
+  would need that policy, which only `Mutare.Ecto.Island` applies. A pin inside a larger
+  expression (`select: %{v: ^(min * 2)}`) is beyond the reach of the route. Both stay raw.
 
   In a `from`, a pinned bound that a later occurrence of its key overrides stays raw
   (`limit: ^(a + 1), limit: 5`): Ecto never puts it in the query, so its mutants would be
@@ -154,27 +156,42 @@ defmodule Mutare.Ecto.Host.Routing do
     |> route_join_options(args, resolve)
   end
 
-  defp route_macro(:clause, name, args, _resolve) do
-    # No hosted fragment, no shorthand: thread the query and leave the data positions raw —
-    # except a bound macro's value (the trailing argument — `route_last/2`), which routes
-    # `:hosted` for the pin-only bump where it is a literal integer (`Mutare.Ecto.Bound`) and
-    # `:interpolated` where it is a pin (moduledoc "Pinned values"), and `with_cte`'s options,
-    # routed per pair below. `List.last([])` is `nil`, neither a literal integer nor a pin, so
-    # a degenerate `limit()` keeps the empty route.
+  defp route_macro(:clause, name, [_, _ | _] = args, _resolve) do
+    # A bound, an update and a CTE each carry their routable data in the last argument.
     base = query_threading_route(args)
+    value = List.last(args)
 
     cond do
-      Surface.bound?(name) and Bound.literal?(List.last(args)) -> route_last(base, :hosted)
-      Surface.bound?(name) and pin?(List.last(args)) -> route_last(base, :interpolated)
-      name == :with_cte -> route_cte_options(base, args)
+      Surface.bound?(name) and Bound.literal?(value) -> route_last(base, :hosted)
+      Surface.bound?(name) and pin?(value) -> route_last(base, :interpolated)
+      name == :update -> route_last(base, update_treatment(value))
+      name == :with_cte -> route_last(base, keyword_treatment(value, &cte_option_treatment/1))
       true -> base
     end
   end
+
+  defp route_macro(:clause, _name, args, _resolve), do: query_threading_route(args)
 
   # Raw registrations bypass this classifier; direct calls and unknown names yield no routes.
   defp route_macro(:dynamic, _name, _args, _resolve), do: []
   defp route_macro(:raw, _name, _args, _resolve), do: []
   defp route_macro(nil, _name, _args, _resolve), do: []
+
+  # Both keyword levels are structural. Only a field's value can be a parameter.
+  defp update_treatment(updates), do: keyword_treatment(updates, &update_op_treatment/1)
+
+  defp update_op_treatment(%KeywordList.Entry{key: op, value: fields})
+       when op in [:set, :inc, :push, :pull],
+       do: keyword_treatment(fields, &pinned_value_treatment/1)
+
+  defp update_op_treatment(_entry), do: :raw
+
+  defp keyword_treatment(node, classify) do
+    case KeywordList.nonempty(node) do
+      %KeywordList{entries: entries} -> {:keyword, Enum.map(entries, classify)}
+      nil -> :raw
+    end
+  end
 
   # `with_cte(query, name, as: ^cte)`'s options route per pair: a **pinned** `as:` value is an
   # Elixir expression computing the CTE's query — routed `:interpolated`, so Mutare mutates it
@@ -182,20 +199,13 @@ defmodule Mutare.Ecto.Host.Routing do
   # (`popular = from(…); … |> with_cte("popular", as: ^popular)`).
   # An `as:` written as SQL (`fragment("…")`) and every other option (`materialized:`,
   # `operation:`) stay raw.
-  defp route_cte_options(routing, args) do
-    case args |> List.last() |> KeywordList.nonempty() do
-      %KeywordList{entries: entries} ->
-        route_last(routing, {:keyword, Enum.map(entries, &cte_option_treatment/1)})
-
-      nil ->
-        routing
-    end
-  end
-
-  defp cte_option_treatment(%KeywordList.Entry{key: :as, value: value}),
-    do: if(pin?(value), do: :interpolated, else: :raw)
+  defp cte_option_treatment(%KeywordList.Entry{key: :as} = entry),
+    do: pinned_value_treatment(entry)
 
   defp cte_option_treatment(_entry), do: :raw
+
+  defp pinned_value_treatment(%KeywordList.Entry{value: value}),
+    do: if(pin?(value), do: :interpolated, else: :raw)
 
   # A value that is itself a `^` pin, the one shape core's `:interpolated` descends rather than
   # pins.
@@ -292,8 +302,7 @@ defmodule Mutare.Ecto.Host.Routing do
   # A `from`'s clause list, one treatment per clause: a `where`/`having` clause routes by its
   # condition value (below); a bound clause (`limit:`/`offset:`) routes `:hosted` iff its value
   # is a literal integer (the pin-only bound bump) and `:interpolated` iff it is a pin that
-  # reaches the query (moduledoc "Pinned values"); every other clause (select/order_by —
-  # whole-`from`'s job, or a field-name carrier) is left raw.
+  # reaches the query. An update routes per operation and field. Other clauses stay raw.
   #
   # A keyword filter's columns belong to the source (`where:`/`having:`), or to the join the
   # `on:` follows, and are typed by it (`source_types/2`).
@@ -324,6 +333,7 @@ defmodule Mutare.Ecto.Host.Routing do
       # mutare:ignore[logical] equivalent — see above
       Surface.bound?(entry.key) and Bound.literal?(entry.value) -> :hosted
       pinned? -> :interpolated
+      entry.key == :update -> update_treatment(entry.value)
       true -> :raw
     end
   end

@@ -129,6 +129,16 @@ defmodule Mutare.Ecto.NormalizedASTTest do
       assert KeywordList.last_of_key?(list, 2)
     end
 
+    test "distinguishes a literal nil key from a non-atom or computed key" do
+      node = parse("[nil: v]")
+      list = KeywordList.parse(node)
+
+      assert [%KeywordList.Entry{key: nil}] = list.entries
+      assert KeywordList.to_ast(list) == node
+      assert KeywordList.parse([{1, :v}]) == nil
+      assert KeywordList.parse([{parse("field"), :v}]) == nil
+    end
+
     test "distinguishes a keyword list from mixed and non-list AST" do
       assert %KeywordList{entries: [_]} = KeywordList.nonempty(parse("[active: true]"))
       assert KeywordList.nonempty(parse("[]")) == nil

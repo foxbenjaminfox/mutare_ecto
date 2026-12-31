@@ -8,8 +8,8 @@ defmodule Mutare.Ecto.InterpolationTest do
   # own file (`subcontract_test.exs`); this one pins everything *around* it:
   #
   #   * a pin that is a **parameter** outside a hosted condition — a bound (`limit:`/`offset:`),
-  #     a shorthand pair value — is routed `:interpolated`: core mutates its interior where it
-  #     is written, as it would the same code bound to a variable first;
+  #     a shorthand pair value, an update field value — routes `:interpolated`. Core mutates its
+  #     interior as it would the same code bound to a variable first;
   #   * a pin Ecto reads as **structure** (`order_by:`, `group_by:`), and a `from`/`join`
   #     source, is whole-value raw — the plugin's catalogs stop at it and core keeps DSL data
   #     raw, so its inline interior is nobody's (a pinned *variable* is mutated upstream where
@@ -149,6 +149,76 @@ defmodule Mutare.Ecto.InterpolationTest do
 
         assert_builds(src, & &1.q(2), @building)
       end
+    end
+
+    test "each update operator routes pinned field values in both spellings" do
+      # A field named `nil` must leave both its own pin and its siblings' pins reachable.
+      ops = """
+      set: [published: true, nil: ^(n * m), views: ^(n + 1)], inc: [likes: ^(n - m)],
+      push: [scores: ^(n + m)], pull: [flags: ^false]
+      """
+
+      for body <- [
+            ~s|from(p in "posts", update: [#{ops}])|,
+            ~s|update("posts", [p], #{ops})|,
+            ~s'"posts" |> update(#{ops})'
+          ] do
+        src = """
+        defmodule M do
+          import Ecto.Query
+          def q(n, m), do: #{body}
+        end
+        """
+
+        assert Enum.sort(core_diffs(src)) == [
+                 {:arithmetic, "n * m", "n / m"},
+                 {:arithmetic, "n + 1", "n - 1"},
+                 {:arithmetic, "n + m", "n - m"},
+                 {:arithmetic, "n - m", "n + m"},
+                 {:boolean, "false", "true"},
+                 {:integer, "1", "0"},
+                 {:integer, "1", "2"},
+                 {:operand_swap, "n - m", "m - n"}
+               ]
+
+        assert_builds(src, & &1.q(5, 2), @building)
+      end
+    end
+
+    test "pinned update lists and pins inside SQL stay raw beside a pinned field value" do
+      src = """
+      defmodule M do
+        import Ecto.Query
+        def q(n) do
+          from(p in "posts",
+            update: ^[set: [title: "draft"]],
+            update: [set: ^[published: true], set: [views: p.views + ^(n + 3)], inc: [likes: ^(n + 1)]]
+          )
+        end
+      end
+      """
+
+      assert Enum.sort(core_diffs(src)) == [
+               {:arithmetic, "n + 1", "n - 1"},
+               {:integer, "1", "0"},
+               {:integer, "1", "2"}
+             ]
+
+      assert ecto_diffs(src, @with_core) == []
+      assert_builds(src, & &1.q(2), @building)
+    end
+
+    test "an update field's pinned dynamic still gives its SQL to the plugin" do
+      src = """
+      defmodule M do
+        import Ecto.Query
+        def q, do: from(p in "posts", update: [set: [views: ^dynamic([p], p.views + p.id)]])
+      end
+      """
+
+      assert ecto_diffs(src, @with_core) == [{"p.views + p.id", "p.views - p.id"}]
+      assert core_diffs(src) == []
+      assert_builds(src, & &1.q(), @building)
     end
 
     test "the pins mutate once, whatever delivers the conditions beside them" do

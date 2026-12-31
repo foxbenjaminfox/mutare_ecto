@@ -125,8 +125,8 @@ defmodule Mutare.Ecto.AST.KeywordList do
   defp parse_entries(list) do
     Enum.reduce_while(list, {:ok, []}, fn
       {key_node, value}, {:ok, entries} ->
-        case AST.atom_value(key_node) do
-          key when is_atom(key) and not is_nil(key) ->
+        case Mutare.AST.literal_value(key_node) do
+          {:ok, key} when is_atom(key) ->
             entry = %Entry{key: key, key_node: key_node, value: value}
             {:cont, {:ok, [entry | entries]}}
 

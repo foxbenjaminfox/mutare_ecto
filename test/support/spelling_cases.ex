@@ -737,6 +737,40 @@ defmodule Mutare.Ecto.SpellingCases do
           end
         end
 
+        test "pinned update fields reach the same writes as the extracted expressions" do
+          compiled =
+            spellings(
+              [
+                from: """
+                from(u in MyApp.User, where: u.id > 1,
+                  update: [set: [age: ^(size() + 1)], inc: [score: ^(size() - 1)]])
+                """,
+                pipe: """
+                MyApp.User
+                |> where([u], u.id > 1)
+                |> update(set: [age: ^(size() + 1)], inc: [score: ^(size() - 1)])
+                """,
+                extracted: """
+                age = size() + 1
+                delta = size() - 1
+                from(u in MyApp.User, where: u.id > 1, update: [set: [age: ^age], inc: [score: ^delta]])
+                """
+              ],
+              [helpers: @sized] ++ @with_core
+            )
+
+          write = fn age, delta ->
+            from(u in MyApp.User,
+              where: u.id > 1,
+              update: [set: [age: ^age], inc: [score: ^delta]]
+            )
+          end
+
+          assert_same(compiled, :arithmetic, [write.(1, 1), write.(3, 3)])
+
+          assert_same(compiled, :integer, [write.(2, 1), write.(4, 1), write.(3, 2), write.(3, 0)])
+        end
+
         test "the interiors stay live beside a condition the plugin delivers, woven or rebuilt" do
           # A hosted condition makes core offer the whole `from` to the host, whose delivery
           # then stands around the selectors core put inside the pins: a splice for the woven
